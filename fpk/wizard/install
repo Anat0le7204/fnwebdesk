@@ -1,0 +1,43 @@
+[
+  {
+    "stepTitle": "网页桌面 · 目标地址",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "本应用是<b>桌面入口</b>，不是桌面本体。<br><br>请先在 NAS 上用 root 执行部署脚本（用宿主机已装的 XFCE，不碰 Docker）：<br><code>bash fnwebdesk-deploy.sh install</code><br><br>它会在本机启动 Xvnc + XFCE + noVNC，并把端口和密码写到 <code>/etc/fnwebdesk/deploy.conf</code>。装完脚本后，这里的目标地址<b>直接下一步</b>即可，应用会自动读到 noVNC 端口。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_target_host",
+        "label": "noVNC 地址（一般是本机）",
+        "initValue": "127.0.0.1",
+        "rules": [
+          { "required": true, "message": "请填写地址" },
+          { "pattern": "^[A-Za-z0-9_.:-]+$", "message": "只能是 IP 或主机名" }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_target_port",
+        "label": "noVNC 端口（留空 = 读部署脚本的配置）",
+        "initValue": "",
+        "rules": [
+          { "pattern": "^[0-9]*$", "message": "端口只能是数字" }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "网页桌面 · 怎么用",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "装好后在应用中心点「网页桌面」，会在<b>新标签页</b>打开桌面。因为桌面服务只监听 <code>127.0.0.1</code>，浏览器访问不到它，所以必须经过本应用转发 —— 它同时负责 HTTP 和 WebSocket（noVNC 的画面走 WebSocket）。<br><br>本应用自己的页面在 <code>/_/</code>：目标地址、systemd 单元状态、分辨率、部署时间都在那儿，桌面没起来时还会给出修复命令。"
+      },
+      {
+        "type": "tips",
+        "helpText": "<b>关于启停：</b>本应用只管转发。要停桌面请用 <code>systemctl stop fnwebdesk-vnc fnwebdesk-web</code>，或 <code>bash fnwebdesk-deploy.sh uninstall</code>。卸载本应用不会删掉宿主机的桌面服务。"
+      }
+    ]
+  }
+]

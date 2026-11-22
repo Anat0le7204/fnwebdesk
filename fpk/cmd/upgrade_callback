@@ -1,0 +1,6 @@
+#!/bin/bash
+# 升级后：settings.conf 结构没变，直接让系统按新代码重启即可；
+# 这里补一次启动，防止系统没自动拉起。
+CMD_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+[ -f "${CMD_DIR}/main" ] && bash "${CMD_DIR}/main" start >> "${TRIM_PKGVAR:-/tmp/fnwebdesk}/info.log" 2>&1
+exit 0

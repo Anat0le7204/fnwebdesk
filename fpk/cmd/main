@@ -1,0 +1,148 @@
+#!/bin/bash
+# ============================================================
+# fnwebdesk 生命周期脚本：启动 / 停止 / 状态
+#
+# 本应用只是一个「HTTP + WebSocket 反代」进程：把 noVNC（宿主机 6080）
+# 映射成飞牛应用入口。桌面本身的启停由宿主机的 systemd 单元负责，
+# 见 fnwebdesk-deploy.sh（不是这个脚本的事）。
+# ============================================================
+
+APP_NAME="fnwebdesk"
+
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+SERVER_JS="${TRIM_APPDEST}/server/server.js"
+
+# Node 26 的官方二进制链接了 libatomic.so.1，精简版 Debian 默认没有；
+# 包里带了 libatomic（GCC 运行时库，30KB），优先从这里加载。
+APP_LIB="${TRIM_APPDEST}/lib"
+if [ -d "${APP_LIB}" ]; then
+    export LD_LIBRARY_PATH="${APP_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+fi
+
+NODE_DIR=""
+NODE_VER=""
+NODE_FAIL=""
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}" 2>/dev/null
+}
+
+# 按 v26 → v24 → v22 → v20 → v18 探测，并真的跑一次 -v：
+# 只有能输出版本号的才算可用（避免选中一个缺库、根本起不来的 node）。
+pick_node() {
+    for _d in /var/apps/nodejs_v26/target/bin /var/apps/nodejs_v24/target/bin \
+              /var/apps/nodejs_v22/target/bin /var/apps/nodejs_v20/target/bin \
+              /var/apps/nodejs_v18/target/bin; do
+        [ -x "${_d}/node" ] || continue
+        _v=$("${_d}/node" -v 2>&1 | head -n 1)
+        case "${_v}" in
+            v[0-9]*)
+                NODE_DIR="${_d}"
+                NODE_VER="${_v}"
+                export PATH="${_d}:${PATH}"
+                return 0
+                ;;
+            *)
+                [ -n "${NODE_FAIL}" ] || NODE_FAIL="${_d} → ${_v}"
+                ;;
+        esac
+    done
+
+    if command -v node >/dev/null 2>&1; then
+        _v=$(node -v 2>&1 | head -n 1)
+        case "${_v}" in
+            v[0-9]*) NODE_VER="${_v}"; NODE_DIR="PATH"; return 0 ;;
+        esac
+    fi
+    return 1
+}
+
+is_running() {
+    if [ -f "${PID_FILE}" ]; then
+        _pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${_pid}" ] && kill -0 "${_pid}" 2>/dev/null; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+port_open() {
+    ( echo > "/dev/tcp/127.0.0.1/${PORT}" ) >/dev/null 2>&1
+}
+
+start_process() {
+    if is_running; then
+        log_msg "已在运行，跳过启动"
+        return 0
+    fi
+
+    if ! pick_node; then
+        {
+            echo "未找到可用的 Node.js 运行时（本应用依赖 nodejs_v26）。"
+            [ -n "${NODE_FAIL}" ] && { echo ""; echo "探测到的运行时启动失败："; echo "  ${NODE_FAIL}"; }
+            echo ""
+            echo "处理办法（任选其一）："
+            echo "  1. 应用中心 → 已安装 → Node.js v26 → 修复/重装，然后重启本应用；"
+            echo "  2. 应用中心安装 Node.js v22，本应用会自动回退；"
+            echo "  3. SSH 执行：sudo apt install -y libatomic1，然后重启本应用。"
+        } > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+        log_msg "启动失败：没有可用的 Node.js 运行时 ${NODE_FAIL}"
+        return 1
+    fi
+
+    mkdir -p "${TRIM_PKGVAR}" 2>/dev/null
+    PORT="${TRIM_SERVICE_PORT:-6081}"
+
+    log_msg "启动 fnwebdesk，端口 ${PORT}，node=${NODE_VER} @ ${NODE_DIR}"
+    PORT="${PORT}" \
+    FNWEBDESK_SETTINGS="${TRIM_PKGETC}/settings.conf" \
+    FNWEBDESK_DEPLOY_CONF="${FNWEBDESK_DEPLOY_CONF:-/etc/fnwebdesk/deploy.conf}" \
+    node "${SERVER_JS}" >> "${LOG_FILE}" 2>&1 &
+
+    echo $! > "${PID_FILE}"
+    sleep 1
+
+    if is_running; then
+        log_msg "启动成功 pid=$(cat "${PID_FILE}")"
+        return 0
+    fi
+    echo "应用启动失败，日志：${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+    return 1
+}
+
+stop_process() {
+    if [ -r "${PID_FILE}" ]; then
+        _pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        log_msg "停止进程 pid=${_pid}"
+        if [ -n "${_pid}" ] && kill -0 "${_pid}" 2>/dev/null; then
+            kill -TERM "${_pid}" 2>/dev/null
+            _n=0
+            while kill -0 "${_pid}" 2>/dev/null && [ ${_n} -lt 10 ]; do
+                sleep 1
+                _n=$((_n + 1))
+            done
+            kill -0 "${_pid}" 2>/dev/null && kill -KILL "${_pid}" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 0
+}
+
+PORT="${TRIM_SERVICE_PORT:-6081}"
+
+case $1 in
+    start)  start_process ;;
+    stop)   stop_process ;;
+    status)
+        if is_running; then
+            exit 0
+        fi
+        # 进程号丢了但端口还在监听，也认为在跑
+        port_open && exit 0
+        exit 3
+        ;;
+    *) exit 1 ;;
+esac

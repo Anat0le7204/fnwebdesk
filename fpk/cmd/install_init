@@ -1,0 +1,25 @@
+#!/bin/bash
+# ============================================================
+# 安装前检查：
+#   * 本应用是 Node 写的反代，没有 nodejs_v26 依赖时会由系统自动装，
+#     这里只检查系统能不能找到 node（找不到也不拦，安装后再装依赖也行）；
+#   * 更重要的是提醒：桌面本体要先用 root 跑 fnwebdesk-deploy.sh 部署。
+# 这个脚本不做强制拦截，避免把「先装应用后部署桌面」的顺序卡死。
+# ============================================================
+set -u
+
+if ! command -v node >/dev/null 2>&1 && [ ! -d /var/apps/nodejs_v26 ]; then
+    echo "提示：还没检测到 Node.js 运行时，系统会在安装本应用时自动装 nodejs_v26。" \
+        > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+fi
+
+if [ ! -f /etc/fnwebdesk/deploy.conf ]; then
+    echo "提示：还没发现 /etc/fnwebdesk/deploy.conf。" \
+        > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+    echo "本应用只是桌面入口，桌面本体需要先在 NAS 上用 root 执行：" \
+        >> "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+    echo "  bash fnwebdesk-deploy.sh install" \
+        >> "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+fi
+
+exit 0

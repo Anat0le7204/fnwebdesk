@@ -1,0 +1,5 @@
+#!/bin/bash
+# 升级前：停掉旧的 Node 进程，避免新旧代码抢同一个端口
+CMD_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+[ -f "${CMD_DIR}/main" ] && bash "${CMD_DIR}/main" stop >/dev/null 2>&1
+exit 0

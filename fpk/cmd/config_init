@@ -1,0 +1,7 @@
+#!/bin/bash
+# 配置变更前：只记录，真正的合并在 config_callback 里做
+set -u
+mkdir -p "${TRIM_PKGVAR:-/tmp/fnwebdesk}" 2>/dev/null
+echo "$(date '+%Y-%m-%d %H:%M:%S') - config_init：准备应用新设置" \
+    >> "${TRIM_PKGVAR:-/tmp/fnwebdesk}/info.log" 2>/dev/null
+exit 0

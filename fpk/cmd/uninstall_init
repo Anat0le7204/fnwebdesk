@@ -1,0 +1,6 @@
+#!/bin/bash
+# 卸载前：先确保反代进程停了（系统一般已经通过 main stop 停过，这里兜底）
+CMD_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+[ -x "${CMD_DIR}/main" ] || [ -f "${CMD_DIR}/main" ] || exit 0
+bash "${CMD_DIR}/main" stop >/dev/null 2>&1 || true
+exit 0

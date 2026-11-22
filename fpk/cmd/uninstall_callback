@@ -1,0 +1,18 @@
+#!/bin/bash
+# ============================================================
+# 卸载后：本应用只卸载「入口」，宿主机上的桌面（systemd 单元 + noVNC）
+# 不会被删 —— 那是 root 部署脚本装的，卸载应用不该顺手删掉。
+# 这里只做提示，避免用户以为桌面也没了。
+# ============================================================
+set -u
+
+echo "已卸载「网页桌面」应用（入口）。"
+if [ -f /etc/fnwebdesk/deploy.conf ]; then
+    echo ""
+    echo "宿主机上的桌面服务仍在运行："
+    echo "  systemctl status fnwebdesk-vnc fnwebdesk-web"
+    echo ""
+    echo "如果桌面也不再需要，请用 root 执行："
+    echo "  bash fnwebdesk-deploy.sh uninstall --purge"
+fi
+exit 0

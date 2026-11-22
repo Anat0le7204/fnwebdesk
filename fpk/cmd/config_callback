@@ -1,0 +1,44 @@
+#!/bin/bash
+# ============================================================
+# 配置变更后：把「留空则不变」补齐，写回 settings.conf，然后重启本应用的进程。
+# 旧值来源：@appconf/settings.conf > 部署脚本的 deploy.conf > 内置默认。
+# ============================================================
+set -u
+
+CMD_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+APPDEST="${TRIM_APPDEST:-$(cd "${CMD_DIR}/../target" 2>/dev/null && pwd)}"
+PKGETC="${TRIM_PKGETC:-$(cd "${APPDEST}/../etc" 2>/dev/null && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-$(cd "${APPDEST}/../var" 2>/dev/null && pwd)}"
+DEPLOY_CONF="${FNWEBDESK_DEPLOY_CONF:-/etc/fnwebdesk/deploy.conf}"
+
+conf_get() { [ -r "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1; }
+
+HOST_V="${wizard_target_host:-}"
+PORT_V="${wizard_target_port:-}"
+
+[ -n "${HOST_V}" ] || HOST_V="$(conf_get "${PKGETC}/settings.conf" TARGET_HOST)"
+[ -n "${PORT_V}" ] || PORT_V="$(conf_get "${PKGETC}/settings.conf" TARGET_PORT)"
+[ -n "${HOST_V}" ] || HOST_V="127.0.0.1"
+if [ -z "${PORT_V}" ]; then
+    PORT_V="$(conf_get "${DEPLOY_CONF}" WEB_PORT)"
+    PORT_V="${PORT_V:-6080}"
+fi
+
+case "${HOST_V}" in *[!A-Za-z0-9_.:-]*) HOST_V="127.0.0.1" ;; esac
+case "${PORT_V}" in ''|*[!0-9]*) PORT_V="6080" ;; esac
+
+cat > "${PKGETC}/settings.conf" <<EOF
+# fnwebdesk 运行配置（自动生成；改完请在应用中心停止再启动本应用）
+TARGET_HOST=${HOST_V}
+TARGET_PORT=${PORT_V}
+EOF
+chmod 0644 "${PKGETC}/settings.conf" 2>/dev/null
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - config_callback：目标改为 ${HOST_V}:${PORT_V}，重启进程" \
+    >> "${PKGVAR}/info.log" 2>/dev/null
+
+# 端口固定，只需要重启进程读新配置
+bash "${CMD_DIR}/main" stop  >> "${PKGVAR}/info.log" 2>&1
+bash "${CMD_DIR}/main" start >> "${PKGVAR}/info.log" 2>&1
+
+exit 0

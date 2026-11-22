@@ -1,0 +1,53 @@
+#!/bin/bash
+# ============================================================
+# 安装后初始化：把向导里的「目标地址」落盘成 settings.conf。
+# 向导留空时优先从部署脚本写的 /etc/fnwebdesk/deploy.conf 里取端口，
+# 这样「先部署桌面、再装入口」的用户什么都不用填。
+# ============================================================
+set -u
+
+CMD_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+APPDEST="${TRIM_APPDEST:-$(cd "${CMD_DIR}/../target" 2>/dev/null && pwd)}"
+PKGETC="${TRIM_PKGETC:-$(cd "${APPDEST}/../etc" 2>/dev/null && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-$(cd "${APPDEST}/../var" 2>/dev/null && pwd)}"
+
+[ -n "${APPDEST}" ] || { echo "无法确定应用目录" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1; }
+mkdir -p "${PKGETC}" "${PKGVAR}" 2>/dev/null
+
+DEPLOY_CONF="${FNWEBDESK_DEPLOY_CONF:-/etc/fnwebdesk/deploy.conf}"
+conf_get() { # $1=file $2=key
+    [ -r "$1" ] || return 1
+    sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+HOST_V="${wizard_target_host:-127.0.0.1}"
+PORT_V="${wizard_target_port:-}"
+if [ -z "${PORT_V}" ]; then
+    PORT_V="$(conf_get "${DEPLOY_CONF}" WEB_PORT)"
+    PORT_V="${PORT_V:-6080}"
+fi
+
+case "${HOST_V}" in
+    ''|*[!A-Za-z0-9_.:-]*) HOST_V="127.0.0.1" ;;
+esac
+case "${PORT_V}" in
+    ''|*[!0-9]*) PORT_V="6080" ;;
+esac
+
+cat > "${PKGETC}/settings.conf" <<EOF
+# fnwebdesk 运行配置（自动生成；改完请在应用中心停止再启动本应用）
+TARGET_HOST=${HOST_V}
+TARGET_PORT=${PORT_V}
+EOF
+chmod 0644 "${PKGETC}/settings.conf" 2>/dev/null
+
+{
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - install_callback：目标 ${HOST_V}:${PORT_V}"
+    if [ -r "${DEPLOY_CONF}" ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') - 已读到部署信息 ${DEPLOY_CONF}（端口 $(conf_get "${DEPLOY_CONF}" WEB_PORT)）"
+    else
+        echo "$(date '+%Y-%m-%d %H:%M:%S') - 未找到 ${DEPLOY_CONF}，请先跑 fnwebdesk-deploy.sh install"
+    fi
+} >> "${PKGVAR}/info.log" 2>/dev/null
+
+exit 0
