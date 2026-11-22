@@ -13,7 +13,7 @@
 只需要 **bash + node**（Python 仅打包/生成图标时才用）：
 
 ```bash
-git clone https://github.com/OWNER/fnwebdesk.git
+git clone https://github.com/Anat0le7204/fnwebdesk.git
 cd fnwebdesk
 make test        # 语法检查 + 两套功能测试，约 1 分钟
 ```
@@ -59,7 +59,7 @@ sudo bash deploy/fnwebdesk-deploy.sh install --user <专用账号>
 
 ## 报告问题
 
-用 [Bug 模板](https://github.com/OWNER/fnwebdesk/issues/new?template=bug_report.yml)，附上：
+用 [Bug 模板](https://github.com/Anat0le7204/fnwebdesk/issues/new?template=bug_report.yml)，附上：
 
 ```bash
 sudo bash deploy/fnwebdesk-deploy.sh diagnose --hours 24

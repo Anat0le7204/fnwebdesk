@@ -54,7 +54,7 @@ browser ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6
 
 ```bash
 # 1) deploy on the NAS
-git clone https://github.com/OWNER/fnwebdesk.git
+git clone https://github.com/Anat0le7204/fnwebdesk.git
 cd fnwebdesk
 sudo bash deploy/fnwebdesk-deploy.sh install
 

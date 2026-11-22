@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: 先看文档
-    url: https://github.com/OWNER/fnwebdesk/blob/main/docs/manual.md
+    url: https://github.com/Anat0le7204/fnwebdesk/blob/main/docs/manual.md
     about: 安装、参数、排障、FAQ 都在完整手册里
   - name: 安全问题
-    url: https://github.com/OWNER/fnwebdesk/security/advisories/new
+    url: https://github.com/Anat0le7204/fnwebdesk/security/advisories/new
     about: 漏洞请走私密报告，不要开公开 Issue
   - name: 讨论 / 装机交流
-    url: https://github.com/OWNER/fnwebdesk/discussions
+    url: https://github.com/Anat0le7204/fnwebdesk/discussions
     about: 不确定是不是 bug，或者想聊聊部署方式

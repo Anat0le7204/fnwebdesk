@@ -57,7 +57,7 @@
 **1. 部署服务**（在 NAS 上）
 
 ```bash
-git clone https://github.com/OWNER/fnwebdesk.git
+git clone https://github.com/Anat0le7204/fnwebdesk.git
 cd fnwebdesk
 sudo bash deploy/fnwebdesk-deploy.sh install
 ```

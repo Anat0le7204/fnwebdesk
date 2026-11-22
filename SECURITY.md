@@ -10,7 +10,7 @@
 ## 报告漏洞
 
 **不要开公开 Issue。** 请用 GitHub 的
-[Private vulnerability reporting](https://github.com/OWNER/fnwebdesk/security/advisories/new)
+[Private vulnerability reporting](https://github.com/Anat0le7204/fnwebdesk/security/advisories/new)
 提交，或在仓库 Security 页面点「Report a vulnerability」。
 
 请尽量包含：
