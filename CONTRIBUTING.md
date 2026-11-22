@@ -4,9 +4,9 @@
 
 ## 先看看这些
 
-- [README](../README.md) —— 项目是什么、怎么装
-- [docs/architecture.md](architecture.md) —— 为什么这样设计（改架构前请先读）
-- [docs/manual.md](manual.md) —— 完整参数与排障
+- [README](README.md) —— 项目是什么、怎么装
+- [docs/architecture.md](docs/architecture.md) —— 为什么这样设计（改架构前请先读）
+- [docs/manual.md](docs/manual.md) —— 完整参数与排障
 
 ## 开发环境
 
@@ -69,4 +69,4 @@ sudo bash deploy/fnwebdesk-deploy.sh diagnose --hours 24
 
 ## 行为准则
 
-参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)。
+参与本项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
