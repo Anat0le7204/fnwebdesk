@@ -1,0 +1,36 @@
+MIT License
+
+Copyright (c) 2026 fnwebdesk contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+第三方组件说明
+
+本项目**不捆绑**任何第三方二进制，运行时依赖全部通过 `apt-get` 从系统源安装：
+
+    tigervnc-standalone-server / tigervnc-common / tigervnc-tools    GPL-2.0
+    novnc                                                           MPL-2.0
+    websockify                                                      LGPL-3.0
+    xinit / xauth / x11-xserver-utils                               MIT / X11
+    xfce4（由用户自行安装）                                           GPL-2.0 / LGPL-2.0
+
+它们各自遵循上游许可证。本仓库只提供编排脚本与应用入口，不修改这些组件，
+也不对其再分发。

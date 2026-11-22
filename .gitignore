@@ -1,0 +1,29 @@
+# ---- 构建产物 ----
+dist/
+*.fpk
+
+# ---- 本地工具链（fnpack 是 3.9 MB 二进制，不入库，build.sh 会自动下载）----
+tools/fnpack
+tools/fnpack.exe
+.cache/
+
+# ---- 测试与临时目录 ----
+.sandbox/
+.pkg/
+.sim/
+.selftest/
+.verify/
+
+# ---- 各语言常规忽略 ----
+__pycache__/
+*.py[cod]
+node_modules/
+npm-debug.log*
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
