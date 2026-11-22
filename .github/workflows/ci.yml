@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 语法检查与功能测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: bash 语法
+        run: |
+          set -e
+          for f in deploy/*.sh tools/*.sh fpk/cmd/*; do
+            bash -n "$f"
+          done
+          echo "OK"
+
+      - name: shellcheck（只报 error 级）
+        run: |
+          if command -v shellcheck >/dev/null; then
+            shellcheck -S error deploy/*.sh tools/*.sh
+          else
+            echo "shellcheck 不可用，跳过"
+          fi
+
+      - name: node 语法
+        run: node --check fpk/app/server/server.js
+
+      - name: JSON 与 manifest 校验
+        run: |
+          python3 - <<'PY'
+          import json, sys, pathlib
+          base = pathlib.Path("fpk")
+          for p in ("config/privilege", "config/resource", "app/ui/config",
+                    "wizard/install", "wizard/config", "wizard/uninstall"):
+              json.load(open(base / p, encoding="utf-8"))
+          print("JSON OK")
+
+          # fnpack 把分号当注释起点，字段值里出现 ; 会截断
+          bad = []
+          for line in open(base / "manifest", encoding="utf-8"):
+              line = line.rstrip("\n")
+              if not line.strip() or line.lstrip()[0] in "#;":
+                  continue
+              if "=" in line:
+                  k, v = line.split("=", 1)
+                  if ";" in v:
+                      bad.append(k.strip())
+          if bad:
+              sys.exit("manifest 字段值不能含分号: " + ", ".join(bad))
+          print("manifest OK")
+          PY
+
+      - name: 部署脚本沙箱测试（72 项）
+        run: bash tools/test-deploy.sh
+
+      - name: 反向代理功能测试（31 项）
+        run: node tools/test-server.js
+
+  package:
+    name: 打包 fpk
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 下载 fnpack
+        id: fnpack
+        continue-on-error: true
+        run: |
+          mkdir -p tools
+          curl -fsSL https://static2.fnnas.com/fnpack/fnpack-1.2.1-linux-amd64 -o tools/fnpack
+          chmod +x tools/fnpack
+          ./tools/fnpack --version || true
+
+      - name: 构建
+        if: steps.fnpack.outcome == 'success'
+        env:
+          SKIP_TESTS: "1"          # 测试已在 test job 跑过
+        run: bash tools/build.sh
+
+      - uses: actions/upload-artifact@v4
+        if: steps.fnpack.outcome == 'success'
+        with:
+          name: fnwebdesk-fpk
+          path: dist/*.fpk
+          if-no-files-found: error
+
+      - name: 没有 fnpack 时说明
+        if: steps.fnpack.outcome != 'success'
+        run: echo "::warning::下载 fnpack 失败，跳过打包（不影响测试结果）"

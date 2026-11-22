@@ -1,0 +1,131 @@
+<div align="center">
+
+<img src="docs/icon-preview.png" width="96" alt="fnwebdesk">
+
+# fnwebdesk
+
+**Turn your fnOS NAS into a desktop that opens in a browser tab.**
+
+No VNC/RDP client, no Docker, no changes to your existing XRDP setup.
+
+[![License](https://img.shields.io/badge/license-MIT-059669.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Debian%2012-0891b2.svg)](#requirements)
+[![Tests](https://img.shields.io/badge/tests-103%20assertions-blue.svg)](tools/)
+
+[中文](README.md) · [Quick start](#quick-start) · [Docs](docs/manual.md)
+
+</div>
+
+---
+
+## What it is
+
+XRDP (port 3389) is the usual way to get a remote desktop on fnOS — but RDP is a binary
+protocol a browser cannot speak, and 3389 is rarely reachable from outside.
+
+`fnwebdesk` takes a different route: run a virtual X server (TigerVNC) on the NAS and stream
+it to the browser through noVNC. The result:
+
+- One icon in the fnOS App Center → a full XFCE desktop in a new tab;
+- Only **port 6081** is exposed, plain HTTP, works on phones and tablets;
+- **Close the browser and the desktop stays** on the NAS — reopen later and your windows are still there.
+
+```
+browser ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6080 ──TCP──▶ Xvnc :1 ──▶ XFCE
+```
+
+![architecture](docs/images/architecture.svg)
+
+## Features
+
+| | |
+|---|---|
+| **Zero client** | Works in any modern browser, no VNC viewer needed |
+| **No Docker** | The deploy script uses the host's own XFCE, supervised by systemd |
+| **Persistent session** | Xvnc never exits when the last client leaves; reconnect to the same desktop |
+| **Coexists with XRDP** | Does not touch `~/.xsession`, `/etc/xrdp` or port 3389 |
+| **App Center entry** | Ships an FPK with a status page `/_/` and a failure-guidance page |
+| **CJK out of the box** | Detects `zh_CN.UTF-8`, mounts host fonts, no tofu boxes |
+| **Diagnosable** | `diagnose` collects unit state, ports, restarts, OOM, and WS disconnect direction |
+
+## Quick start
+
+> Requires fnOS (Debian 12 based), XFCE, and root. Add `--with-desktop` if XFCE is missing.
+
+```bash
+# 1) deploy on the NAS
+git clone https://github.com/OWNER/fnwebdesk.git
+cd fnwebdesk
+sudo bash deploy/fnwebdesk-deploy.sh install
+
+# 2) build (or download) the app package, then install it from App Center
+make build            # → dist/fnwebdesk.fpk
+
+# 3) click "网页桌面" in App Center
+```
+
+Verify the service directly:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:6080/vnc.html   # 200
+sudo bash deploy/fnwebdesk-deploy.sh status --show-password
+```
+
+## Common commands
+
+```bash
+sudo bash deploy/fnwebdesk-deploy.sh status [--show-password]
+sudo bash deploy/fnwebdesk-deploy.sh passwd <new-password>
+sudo bash deploy/fnwebdesk-deploy.sh diagnose --hours 12
+sudo bash deploy/fnwebdesk-deploy.sh restart
+sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
+```
+
+## Options
+
+| Option | Default | Description |
+|---|---|---|
+| `--resolution 1920x1080` | `1920x1080` | Virtual screen size |
+| `--user root` | `root` | User the desktop runs as — consider a dedicated account |
+| `--vnc-port 5901` | `5901` | VNC port, always bound to `127.0.0.1` |
+| `--web-port 6080` | `6080` | noVNC port (the FPK proxies to it) |
+| `--bind 127.0.0.1` | `127.0.0.1` | `0.0.0.0` exposes noVNC to the LAN (not recommended) |
+| `--password xxx` | kept / random | VNC password (`A-Za-z0-9_.!@-`) |
+| `--autologin on\|off` | `on` | Store the password in `deploy.conf` for one-click entry |
+| `--split` | off | Split mode: Xvnc stays up, the session restarts independently |
+| `--single` | — | Explicitly go back to single-process mode |
+| `--with-desktop` | off | Install XFCE if missing |
+
+The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` without flags
+(for example, to change the password) will **not** rebuild your desktop.
+
+## Requirements
+
+| | |
+|---|---|
+| OS | Debian 12 (bookworm) / fnOS 1.x |
+| Desktop | XFCE 4.18 (`xfce4-session`) |
+| TigerVNC | 1.12 (Debian 12 repo) or 1.13 |
+| Arch | x86_64 verified; arm64 expected to work |
+| Node.js | only needed to build/test — **not at runtime** |
+
+## Known limitations
+
+- Single user / single display; concurrent viewers share one desktop.
+- Plain HTTP — put it behind a TLS reverse proxy before exposing it to the internet.
+- Desktop is **independent** from your XRDP session (XRDP sessions are created per connection).
+- Screen locking is disabled inside the web session (unlocking over VNC is not possible).
+
+## Development
+
+```bash
+make test     # syntax checks + 72 deploy assertions + 31 proxy assertions (no NAS needed)
+make build    # package dist/fnwebdesk.fpk
+```
+
+Tests run in a sandbox: `systemctl`, `apt-get`, `id`, `getent`, `vncpasswd` are stubbed,
+and Node listens on real ports to impersonate VNC and noVNC.
+
+## License
+
+[MIT](LICENSE).

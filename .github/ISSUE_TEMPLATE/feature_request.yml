@@ -1,0 +1,36 @@
+name: 功能建议
+description: 想要的能力、想支持的发行版、想改的行为
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到什么问题
+      description: 描述场景，而不是直接给方案
+      placeholder: 我在反代后面套了 Nginx，路径变成 /desktop/ 后 noVNC 的静态资源全 404。
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望的方案
+      placeholder: 支持 base path 部署，或者在文档里给出 Nginx 配置示例。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alt
+    attributes:
+      label: 考虑过的替代方案（可选）
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 影响面
+      options:
+        - label: 只影响文档
+        - label: 需要改部署脚本
+        - label: 需要改 FPK
+        - label: 属于架构变更（先讨论）

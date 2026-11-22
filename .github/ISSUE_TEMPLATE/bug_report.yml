@@ -1,0 +1,85 @@
+name: Bug 报告
+description: 装不上、打不开、用着用着断了——按这个填，我才能定位
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。**先跑一遍体检并把输出贴上来**，能省掉一半来回：
+
+        ```bash
+        sudo bash deploy/fnwebdesk-deploy.sh diagnose --hours 24
+        ```
+
+        贴之前请**脱敏**（内网 IP、用户名、密码）。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 你看到什么？期望是什么？
+      placeholder: 点「网页桌面」后页面显示「无法连接到服务器」，刷新也不行。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 应用中心点「网页桌面」
+        2. 桌面出来后关掉标签页
+        3. 20 分钟后再点
+        4. 报错
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: 安装方式
+      options:
+        - 部署脚本 + 应用中心装 fpk（标准）
+        - 只跑部署脚本，用浏览器直连 6080
+        - 其它（在下面说明）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: "`grep '^version' fpk/manifest` 的输出"
+      placeholder: "1.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: 系统与架构
+      description: "`cat /etc/os-release | head -3` 与 `uname -m`"
+      placeholder: "fnOS / Debian 12 (bookworm) / x86_64"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: diagnose 输出
+      description: 已脱敏
+      render: shell
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（可选）
+      description: "`journalctl -u fnwebdesk-vnc -n 50 --no-pager` 或 `journalctl -u fnwebdesk-web -n 50`"
+      render: shell
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已经试过什么
+      placeholder: 重启过 fnwebdesk-web、换浏览器、清理过浏览器缓存……
