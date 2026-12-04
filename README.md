@@ -52,7 +52,7 @@ GPU   ：浏览器 ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ w
 | **零客户端** | 浏览器直接开，无需 VNC Viewer / Remote Desktop |
 | **不用 Docker** | 部署脚本直接用宿主机的 XFCE，服务由 systemd 托管 |
 | **会话常驻** | Xvnc / x11vnc 不会因为「最后一个客户端离开」而退出；关标签页、换设备都接同一个桌面 |
-| **GPU 物理桌面** | `--gpu` 用 x11vnc 接管 `startx` 的 `:0`，显示器换成 DP 诱骗器也能继续渲染 |
+| **GPU 物理桌面** | `--gpu` 接管 `startx` 的 `:0`，显示器换成 DP 诱骗器也能继续渲染；装了 `tigervnc-scraping-server` 时后端换成 `X0tigervnc`，分辨率能随浏览器窗口自适应 |
 | **与 XRDP 共存** | 不修改 `~/.xsession`、`/etc/xrdp`、3389，两套桌面互不干扰 |
 | **应用中心入口** | 附带 FPK，装完在应用中心点图标即可；带状态页 `/_/` 与故障引导 |
 | **中文开箱可用** | 自动探测 `zh_CN.UTF-8` 并挂载宿主 CJK 字体，中文界面不变方块 |
@@ -147,7 +147,7 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 
 ## GPU 物理桌面 / DP 诱骗器
 
-`--gpu` 不启动虚拟屏，而是用 **x11vnc** 接管 `startx` 已经在显卡上拉起的 `Xorg :0`：
+`--gpu` 不启动虚拟屏，而是接管 `startx` 已经在显卡上拉起的 `Xorg :0`（默认用 **x11vnc**；装了 `tigervnc-scraping-server` 时优先用 TigerVNC 的 **`X0tigervnc`**，见下方「分辨率自适应」）：
 
 ```
 startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
@@ -157,6 +157,9 @@ startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
 
 - **显示器和诱骗器不需要改任何代码**：只要 Xorg 认为 DP 有输出，x11vnc 就能采集画面；
   换诱骗器后如果 Xorg 没自动识别，重启一次 `startx` 即可。
+- **分辨率自适应**：noVNC 入口带 `resize=remote`，会把浏览器窗口尺寸作为 `SetDesktopSize`
+  发给服务端。`x11vnc` 对这个请求是静默忽略的，`X0tigervnc` 会用 XRandR 真的改分辨率——
+  所以装了 `tigervnc-scraping-server` 时会自动优先用它，没装则保持原行为。
 - **不会动你的 Xorg**：脚本只管理 `fnwebdesk-x11vnc.service`，`install --gpu` 不会停止/重启
   `startx` 或 `Xorg`。
 - **安全回滚**：`install --single` 会停掉 x11vnc、恢复虚拟屏 Xvnc，并自动把 display 切回 `:1`，
@@ -252,6 +255,7 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 | 桌面 | XFCE 4.18（`xfce4-session`），其它 X 会话理论上可用但未验证 |
 | TigerVNC | 1.12（Debian 12 仓库版）；1.13 亦可，参数兼容 |
 | x11vnc | Debian 12 仓库版（`--gpu` 模式使用） |
+| tigervnc-scraping-server | Debian 12 仓库版（可选；`--gpu` 模式下提供 `X0tigervnc`，支持分辨率自适应） |
 | 架构 | x86_64 已验证；arm64 理论上可用（依赖同源包） |
 | Node.js | 仅打包/自测需要，**运行时不依赖** |
 | 端口 | 5901（仅本机）、6080（默认仅本机）、6081（FPK 入口） |

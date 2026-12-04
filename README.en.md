@@ -112,7 +112,7 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
 | `--autologin on\|off` | `on` | Store the password in `deploy.conf` for one-click entry |
 | `--display :1` | `:1` (`:0` with `--gpu`) | X display to use |
 | `--xauth file` | auto-detect | Xauthority for x11vnc (`startx` often uses `/tmp/serverauth.*`) |
-| **`--gpu`** | off | **Attach x11vnc to the existing GPU/Xorg `:0` (monitor or DP dummy plug)** |
+| **`--gpu`** | off | **Attach to the existing GPU/Xorg `:0` (monitor or DP dummy plug); uses `X0tigervnc` when available so the desktop can resize with the browser** |
 | `--split` | off | Split mode: Xvnc stays up, the session restarts independently |
 | `--single` | — | Explicitly go back to single-process virtual-screen mode |
 | `--with-desktop` | off | Install XFCE if missing |
@@ -136,7 +136,7 @@ The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` witho
 - Plain HTTP — put it behind a TLS reverse proxy before exposing it to the internet.
 - Desktop is **independent** from your XRDP session (XRDP sessions are created per connection).
 - Screen locking is disabled inside the virtual web session (unlocking over VNC is not possible).
-- `--gpu` mode mirrors the physical desktop; it does not resize with the browser. If `startx` is restarted, re-run `install --gpu` so x11vnc picks up the new `/tmp/serverauth.*`.
+- `--gpu` mode mirrors the physical desktop. Browser-driven resizing works only when `tigervnc-scraping-server` is installed (the backend then prefers `X0tigervnc`, which resizes the X screen via XRandR; `x11vnc` ignores the request). If `startx` is restarted, re-run `install --gpu` so the VNC server picks up the new `/tmp/serverauth.*`.
 
 ## Development
 

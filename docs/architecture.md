@@ -65,13 +65,18 @@ startx（用户手工执行，生命周期不归 fnwebdesk 管）
   └─ Xorg :0（GPU → DP 显示器 / DP 诱骗器）
        └─ xfce4-session
 
-systemd: fnwebdesk-x11vnc → x11vnc -display :0 -auth <Xauthority> -rfbport 5901 -localhost
+systemd: fnwebdesk-x11vnc → X0tigervnc -display :0 -rfbport 5901 -localhost
+          （未装 tigervnc-scraping-server 时回落 x11vnc -display :0 -auth <Xauthority>）
 systemd: fnwebdesk-web   → websockify 6080 → 127.0.0.1:5901
 ```
 
 **为什么用 x11vnc 而不是 Xvnc**：Xvnc 自己创建虚拟 framebuffer，拿不到显卡的真实输出；
 x11vnc 是“屏幕采集器”，直接读已存在的 Xorg。换成 DP 诱骗器后 Xorg 仍认为有输出，
 x11vnc 不需要改参数。
+
+两者都能采集现有 X，差别在于「客户端请求改分辨率」：noVNC 入口带 `resize=remote`，
+会发 `SetDesktopSize`。x11vnc 对这个请求是静默忽略的（手册里没有该能力），
+X0tigervnc 会真的用 XRandR 改 X 分辨率。因此后端优先选 `X0tigervnc`，没有它再回落 x11vnc。
 
 **为什么不把 Xorg 也交给 systemd**：用户明确要求用 `startx` 管理物理桌面，而且
 GPU 驱动/EDID/多屏布局属于宿主机环境，脚本不应该接管。`fnwebdesk-x11vnc` 只做两件事：

@@ -18,6 +18,9 @@
   `--display` 也会按模式继承，`--gpu` 默认 `:0`，切回虚拟屏默认 `:1`。
 - **`status` / `diagnose` 增加 GPU 段**：物理 X socket、Xauthority、Xorg/x11vnc 进程、
   `xrandr` 输出，方便判断诱骗器是否被识别。
+- **GPU 模式的分辨率自适应**：noVNC 入口带 `resize=remote`，会请求服务端 `SetDesktopSize`。
+  虚拟屏的 `Xvnc` 原生支持；`x11vnc` 会静默忽略，所以 GPU 模式改为优先使用 TigerVNC 的
+  `X0tigervnc`（`tigervnc-scraping-server`），它用 XRandR 真正改分辨率，未安装时自动回落。
 
 ### Changed
 

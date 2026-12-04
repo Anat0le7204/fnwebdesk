@@ -75,6 +75,7 @@ DISPLAY_NUM=":1"
 DISPLAY_FLAG=""       # 命令行是否显式指定了 --display
 XAUTH_OPT=""          # --gpu 模式下显式指定的 Xauthority
 X11VNC_AUTH=""        # 实际传给 x11vnc -auth 的值（路径或 guess）
+X0VNC_BIN=""          # 若装了 tigervnc-scraping-server，优先用它（支持 SetDesktopSize）
 WITH_DESKTOP="no"
 PURGE="no"
 SHOW_PASSWORD="no"
@@ -287,6 +288,24 @@ find_x11vnc() {
     return 1
 }
 
+# GPU 模式优先用 TigerVNC 的 X0tigervnc。注意要直接调这个真正的服务端二进制，
+# 不要用 /usr/bin/x0vncserver：那是 perl 包装器，fork 出 X0tigervnc 后自己就
+# exit 0，Type=simple 会误判成服务已退出而不停重启。
+# 为什么换：noVNC 前端带 resize=remote，会向服务端请求 SetDesktopSize 让画面随
+# 浏览器窗口自适应；x11vnc 收到这个请求是静默忽略的（手册里连 SetDesktopSize
+# 条目都没有），分辨率被钉死在 EDID 上。X0tigervnc 会真的用 XRandR 改分辨率。
+# 没装 tigervnc-scraping-server 时 X0VNC_BIN 为空，自动回落 x11vnc，行为同旧版。
+find_x0vncserver() {
+    X0VNC_BIN="${FNWEBDESK_X0VNC:-}"
+    [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ] && return 0
+    X0VNC_BIN=""
+    local b
+    for b in /usr/bin/X0tigervnc /usr/local/bin/X0tigervnc; do
+        [ -x "$b" ] && X0VNC_BIN="$b" && return 0
+    done
+    command -v X0tigervnc >/dev/null 2>&1 && X0VNC_BIN="$(command -v X0tigervnc)" && return 0
+    return 1
+}
 
 # Debian 12 把 vncpasswd 改名成 tigervncpasswd 并放进了 tigervnc-tools 包，
 # 上游源码装的还是 vncpasswd，两个名字都认。
@@ -424,7 +443,7 @@ install_packages() {
     local core
     if [ "${MODE}" = "gpu" ]; then
         # GPU 模式只需要 x11vnc 接管现有 Xorg；tigervnc-tools 仅用于提供 vncpasswd
-        core="x11vnc novnc websockify tigervnc-tools xauth x11-xserver-utils"
+        core="x11vnc tigervnc-scraping-server novnc websockify tigervnc-tools xauth x11-xserver-utils"
     else
         core="tigervnc-standalone-server tigervnc-common novnc websockify xinit xauth dbus-x11 xfonts-base x11-xserver-utils"
     fi
@@ -696,7 +715,7 @@ RuntimeDirectoryMode=0700
 # 这样开机时即使还没 startx 也不会卡住 multi-user.target 的启动。
 # 记录的 Xauthority 不存在时（startx 重启后 /tmp/serverauth.* 会变）回退到
 # x11vnc -auth guess，从当前 Xorg 命令行重新找，不需要每次重跑 install。
-ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${X11VNC_BIN} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -norc -desktop "Web Desk (GPU)"'
+ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; if [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ]; then XA="\$(ls -t /tmp/serverauth.* 2>/dev/null | head -1)"; [ -n "\$XA" ] && export XAUTHORITY="\$XA"; exec ${X0VNC_BIN} -display ${DISPLAY_NUM} -rfbport ${VNC_PORT} -localhost=1 -PasswordFile=${PASS_FILE} -SecurityTypes VncAuth -AlwaysShared=1; fi; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${X11VNC_BIN} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -xrandr resize -norc -desktop "Web Desk (GPU)"'
 Restart=always
 RestartSec=2
 KillMode=control-group
@@ -761,6 +780,7 @@ do_install() {
 
     if [ "${MODE}" = "gpu" ]; then
         find_x11vnc || die "没找到 x11vnc，请先执行：apt-get install -y x11vnc"
+        find_x0vncserver || true   # 装了就用，没装回落 x11vnc
         resolve_xauth
         if [ -z "${FNWEBDESK_SKIP_X_CHECK:-}" ]; then
             local xsock="/tmp/.X11-unix/X${DISPLAY_NUM#:}"
