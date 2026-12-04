@@ -63,7 +63,7 @@ for s in cmd/* app/server/*.js; do
     fi
 done
 
-python - <<'PY'
+python3 - <<'PY'
 import json, sys
 for p in ("config/privilege", "config/resource", "app/ui/config",
           "wizard/install", "wizard/config", "wizard/uninstall"):
@@ -120,7 +120,7 @@ esac
 [ -f "$OUT" ] || { echo "打包失败，未生成 $OUT" >&2; exit 1; }
 
 # 再验一次包内 manifest：防止「解析失败但退出码 0」这类假成功
-python - "$APP_DIR/manifest" "$OUT" <<'PY2'
+python3 - "$APP_DIR/manifest" "$OUT" <<'PY2'
 import sys, tarfile, re
 src = open(sys.argv[1], encoding="utf-8").read()
 want = re.search(r"^version\s*=\s*(\S+)", src, re.M).group(1)
@@ -132,7 +132,7 @@ if want != got:
 print(f"包内版本校验通过：{got}")
 PY2
 
-python "${ROOT}/tools/fix_package.py" "$OUT"
+python3 "${ROOT}/tools/fix_package.py" "$OUT"
 
 echo
 echo "完成：$OUT  ($(du -h "$OUT" | cut -f1))"

@@ -20,7 +20,7 @@ lint:            ## 语法检查（bash / node / JSON / manifest）
 	@for f in deploy/*.sh tools/*.sh fpk/cmd/*; do bash -n "$$f" || exit 1; done
 	@echo "bash 语法 OK"
 	@node --check fpk/app/server/server.js && echo "server.js 语法 OK"
-	@python -c "import json;[json.load(open(p,encoding='utf-8')) for p in ['fpk/config/privilege','fpk/config/resource','fpk/app/ui/config','fpk/wizard/install','fpk/wizard/config','fpk/wizard/uninstall']];print('JSON OK')"
+	@python3 -c "import json;[json.load(open(p,encoding='utf-8')) for p in ['fpk/config/privilege','fpk/config/resource','fpk/app/ui/config','fpk/wizard/install','fpk/wizard/config','fpk/wizard/uninstall']];print('JSON OK')"
 	@command -v shellcheck >/dev/null 2>&1 && shellcheck -S error deploy/*.sh tools/*.sh || true
 
 test-deploy:     ## 部署脚本的沙箱测试（不需要 NAS）
@@ -30,7 +30,7 @@ test-server:     ## 反向代理的功能测试（不需要 NAS）
 	@node tools/test-server.js | tail -n 4
 
 icons:           ## 重新生成图标（需要 Pillow）
-	python tools/make_icons.py
+	python3 tools/make_icons.py
 
 clean:           ## 清理产物与临时目录
 	rm -rf dist .sandbox .pkg .cache .sim .selftest .verify
