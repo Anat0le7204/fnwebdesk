@@ -759,7 +759,12 @@ RuntimeDirectoryMode=0700
 # 这样开机时即使还没 startx 也不会卡住 multi-user.target 的启动。
 # 记录的 Xauthority 不存在时（startx 重启后 /tmp/serverauth.* 会变）回退到
 # x11vnc -auth guess，从当前 Xorg 命令行重新找，不需要每次重跑 install。
-ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; if [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ]; then XA="\$(ls -t /tmp/serverauth.* 2>/dev/null | head -1)"; [ -n "\$XA" ] && export XAUTHORITY="\$XA"; exec ${X0VNC_BIN} -display ${DISPLAY_NUM} -rfbport ${VNC_PORT} -localhost=1 -PasswordFile=${PASS_FILE} -SecurityTypes VncAuth -AlwaysShared=1; fi; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${X11VNC_BIN} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -xrandr resize -norc -desktop "Web Desk (GPU)"'
+# 黑名单必须关（-UseBlacklist=0）：本机有服务会定期对 VNC 端口做裸 TCP 探活
+# （连上就断，不做 RFB 握手），TigerVNC 把这算作「未认证连接尝试」，累计到
+# BlacklistThreshold（默认 5）就把 127.0.0.1 拉黑，此后所有 noVNC 连接一律被拒
+# （RFB 3.3 + connection failed），表现为「网页能打开、桌面连不上」。
+# 端口只监听 127.0.0.1，本来没有暴力破解面，黑名单在这里没有安全价值。
+ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; if [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ]; then XA="\$(ls -t /tmp/serverauth.* 2>/dev/null | head -1)"; [ -n "\$XA" ] && export XAUTHORITY="\$XA"; exec ${X0VNC_BIN} -display ${DISPLAY_NUM} -rfbport ${VNC_PORT} -localhost=1 -PasswordFile=${PASS_FILE} -SecurityTypes VncAuth -AlwaysShared=1 -UseBlacklist=0; fi; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${X11VNC_BIN} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -xrandr resize -norc -desktop "Web Desk (GPU)"'
 Restart=always
 RestartSec=2
 KillMode=control-group

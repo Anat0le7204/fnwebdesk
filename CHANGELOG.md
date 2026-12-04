@@ -34,6 +34,13 @@
 - 构建/图标脚本改用 `python3`（Debian 12 默认没有 `python` 命令）。
 - 部署测试从 72 项增加到 98 项。
 
+### Fixed
+
+- GPU 模式下 noVNC「网页能打开、桌面连不上」：TigerVNC 的 `X0tigervnc` 默认开黑名单，
+  本机固定间隔的裸 TCP 探活（连上即断、不做 RFB 握手）会被算作未认证连接，累计到
+  `BlacklistThreshold`（默认 5）就把 `127.0.0.1` 拉黑，此后一律回 `RFB 3.3 + connection failed`。
+  端口只监听 `127.0.0.1`，黑名单没有防爆破价值，单元里加 `-UseBlacklist=0`。
+
 ### Security
 
 - GPU 模式继续使用 `x11vnc -localhost` + VNC 密码，对外仍只暴露 FPK 的 6081。
