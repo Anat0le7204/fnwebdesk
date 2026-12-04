@@ -113,6 +113,8 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
 | `--display :1` | `:1` (`:0` with `--gpu`) | X display to use |
 | `--xauth file` | auto-detect | Xauthority for x11vnc (`startx` often uses `/tmp/serverauth.*`) |
 | **`--gpu`** | off | **Attach to the existing GPU/Xorg `:0` (monitor or DP dummy plug); uses `X0tigervnc` when available so the desktop can resize with the browser** |
+| **`--gpu-autostart`** | off | **With `--gpu`: add `fnwebdesk-xorg.service` so systemd runs `startx` on tty2 at boot — a desktop without anyone logging in** |
+| `--no-gpu-autostart` | — | Turn the previous autostart off (remembered in `deploy.conf`) |
 | `--split` | off | Split mode: Xvnc stays up, the session restarts independently |
 | `--single` | — | Explicitly go back to single-process virtual-screen mode |
 | `--with-desktop` | off | Install XFCE if missing |

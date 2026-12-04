@@ -70,7 +70,9 @@ bash deploy/fnwebdesk-deploy.sh uninstall --purge
 | `--autologin` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
 | `--display` | `:1`（`--gpu` 为 `:0`） | X display 号，和 XRDP 用的不冲突 |
 | `--xauth` | 自动探测 | `--gpu` 模式使用的 Xauthority；startx 常在 `/tmp/serverauth.*` |
-| `--gpu` | 关 | GPU 物理桌面：x11vnc 接管已存在的 Xorg `:0`，支持 DP 诱骗器 |
+| `--gpu` | 关 | GPU 物理桌面：接管已存在的 Xorg `:0`，支持 DP 诱骗器 |
+| `--gpu-autostart` | 关 | 配合 `--gpu`：systemd 在 tty2 上拉起 `startx`，开机即有桌面 |
+| `--no-gpu-autostart` | — | 关掉自动启动（开关记在 `deploy.conf`） |
 | `--split` | 关 | Xvnc 常驻、会话独立重启 |
 | `--single` | — | 从 GPU/拆分模式回退到单进程虚拟屏 |
 
@@ -239,6 +241,11 @@ bash deploy/fnwebdesk-deploy.sh install --single    # 回退（要显式指定�
 **适用场景**：NAS 有独立显卡，DP 口接了显示器；或者以后换成 **DP 诱骗器（dummy plug）**，
 让显卡以为一直有显示器，从而持续渲染。桌面由你在物理终端执行的 `startx` 拉起，
 fnwebdesk 只负责把这块真实屏幕转成网页。
+
+不想每次开机都自己登录敲 `startx`，加 `--gpu-autostart`：脚本会额外生成
+`fnwebdesk-xorg.service`，由 systemd 在 `tty2` 上用 logind 登录会话执行 `startx`，
+开机即有桌面（物理屏想回控制台按 `Ctrl+Alt+F1`）。关掉用 `--no-gpu-autostart`，
+开关记在 `deploy.conf` 的 `GPU_AUTOSTART=` 里；`uninstall` 会一并移除该单元。
 
 ```
 startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE

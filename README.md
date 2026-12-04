@@ -138,7 +138,9 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 | `--autologin on\|off` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
 | `--display :1` | `:1` | 使用哪个 X display；`--gpu` 默认 `:0` |
 | `--xauth 文件` | 自动探测 | `--gpu` 模式下 x11vnc 使用的 Xauthority（startx 常在 `/tmp/serverauth.*`） |
-| **`--gpu`** | 关 | **GPU 物理桌面：x11vnc 接管 startx 起的 `:0`，适合显示器/DP 诱骗器** |
+| **`--gpu`** | 关 | **GPU 物理桌面：接管 startx 起的 `:0`，适合显示器/DP 诱骗器** |
+| **`--gpu-autostart`** | 关 | **配合 `--gpu`：额外生成 `fnwebdesk-xorg.service`，由 systemd 在 tty2 拉起 startx，开机即有桌面** |
+| `--no-gpu-autostart` | — | 关掉上次的自动启动（开关记在 `deploy.conf` 的 `GPU_AUTOSTART=`） |
 | `--split` | 关 | 拆分模式：Xvnc 常驻、会话独立重启（会话崩了连接不断） |
 | `--single` | — | 显式回退到单进程虚拟屏模式 |
 | `--with-desktop` | 关 | 没装 XFCE 时顺手装上 |
@@ -162,6 +164,9 @@ startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
   所以装了 `tigervnc-scraping-server` 时会自动优先用它，没装则保持原行为。
 - **不会动你的 Xorg**：脚本只管理 `fnwebdesk-x11vnc.service`，`install --gpu` 不会停止/重启
   `startx` 或 `Xorg`。
+- **开机自启（可选）**：加 `--gpu-autostart` 会额外生成 `fnwebdesk-xorg.service`，由 systemd 在
+  `tty2` 上用 logind 登录会话执行 `startx`，开机就有桌面，不用登录后手敲；物理屏回控制台按
+  `Ctrl+Alt+F1`。关掉：`install --gpu --no-gpu-autostart`。
 - **安全回滚**：`install --single` 会停掉 x11vnc、恢复虚拟屏 Xvnc，并自动把 display 切回 `:1`，
   不会去抢物理 `:0`。
 - **清残留**：`cleanup` 只删除本应用旧模式生成的单元、`/etc/fnwebdesk/Xauthority` 和

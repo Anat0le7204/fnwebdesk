@@ -37,6 +37,8 @@
 #   --with-desktop           没装 XFCE 时顺手装上（默认只检查，不擅自装桌面）
 #   --hours 12               diagnose 的回溯窗口（默认 2 小时；那次断连可能更早）
 #   --gpu                    GPU 物理桌面模式：x11vnc 接管 startx 起的 Xorg（推荐配合诱骗器）
+#   --gpu-autostart          配合 --gpu：由 systemd 在 tty2 上自动拉起 startx，开机即有桌面
+#   --no-gpu-autostart       关掉上次的自动启动（开关会被记进 deploy.conf 沿用）
 #   --split                  拆分模式：Xvnc 常驻 + 会话独立重启（会话崩了 VNC 连接不断）
 #   --single                 回到单进程模式（xinit 一起拉起，会话结束则整条 X 栈重建）
 #
@@ -55,6 +57,7 @@ UNIT_WEB="fnwebdesk-web.service"
 UNIT_XVNC="fnwebdesk-xvnc.service"        # 拆分模式：常驻 X 服务器
 UNIT_SESSION="fnwebdesk-session.service"  # 拆分模式：桌面会话（可单独重启）
 UNIT_X11VNC="fnwebdesk-x11vnc.service"    # GPU 模式：接管已有物理 Xorg
+UNIT_XORG="fnwebdesk-xorg.service"        # GPU 模式 + --gpu-autostart：systemd 拉起 startx
 XAUTH_FILE="${CONF_DIR}/Xauthority"       # 拆分模式 Xvnc 的 cookie（不是用户的 ~/.Xauthority）
 XINIT_BIN="${FNWEBDESK_XINIT:-/usr/bin/xinit}"
 XSESSION_D="${FNWEBDESK_XSESSION_D:-/etc/X11/Xsession.d}"
@@ -74,6 +77,11 @@ AUTOLOGIN="on"
 DISPLAY_NUM=":1"
 DISPLAY_FLAG=""       # 命令行是否显式指定了 --display
 XAUTH_OPT=""          # --gpu 模式下显式指定的 Xauthority
+GPU_AUTOSTART=""      # yes/no；空 = 沿用上次部署（默认 no）
+AUTOSTART_FLAG=""     # 命令行是否显式指定了自动启动开关
+AUTOSTART_TTY="${FNWEBDESK_AUTOSTART_TTY:-2}"   # 自动启动用哪个 tty
+STARTX_BIN=""         # --gpu-autostart 时用来拉起物理桌面的 startx
+DESKTOP_UID=""        # 桌面用户的 uid（拼 XDG_RUNTIME_DIR 用）
 X11VNC_AUTH=""        # 实际传给 x11vnc -auth 的值（路径或 guess）
 X0VNC_BIN=""          # 若装了 tigervnc-scraping-server，优先用它（支持 SetDesktopSize）
 WITH_DESKTOP="no"
@@ -109,6 +117,8 @@ while [ $# -gt 0 ]; do
         --show-password)  SHOW_PASSWORD="yes"; shift ;;
         --hours)          DIAG_HOURS="${2:-2}"; shift 2 ;;
         --gpu|--x11vnc)   MODE_FLAG="gpu"; shift ;;
+        --gpu-autostart)  GPU_AUTOSTART="yes"; AUTOSTART_FLAG="yes"; [ -z "${MODE_FLAG}" ] && MODE_FLAG="gpu"; shift ;;
+        --no-gpu-autostart) GPU_AUTOSTART="no"; AUTOSTART_FLAG="yes"; shift ;;
         --split)          MODE_FLAG="split"; shift ;;
         --single)         MODE_FLAG="single"; shift ;;
         --with-desktop)   WITH_DESKTOP="yes"; shift ;;
@@ -152,6 +162,7 @@ resolve_user() {
     id -u "${DESKTOP_USER}" >/dev/null 2>&1 || die "系统里没有用户 ${DESKTOP_USER}"
     USER_HOME="$(getent passwd "${DESKTOP_USER}" | cut -d: -f6)"
     [ -n "${USER_HOME}" ] && [ -d "${USER_HOME}" ] || die "取不到 ${DESKTOP_USER} 的家目录"
+    DESKTOP_UID="$(id -u "${DESKTOP_USER}")"
     PASS_FILE="${USER_HOME}/.vnc/fnwebdesk.passwd"
 }
 
@@ -221,6 +232,35 @@ resolve_mode() {
             DISPLAY_NUM="${saved_disp}"
         fi
     fi
+}
+
+# 自动启动开关：命令行 > deploy.conf 记忆 > 关。只在 gpu 模式下有意义。
+# 打开后会多写一个 fnwebdesk-xorg.service，由 systemd 在指定 tty 上执行 startx。
+resolve_autostart() {
+    if [ "${MODE}" != "gpu" ]; then
+        [ "${GPU_AUTOSTART}" = "yes" ] \
+            && warn "--gpu-autostart 只在 GPU 物理桌面模式下有效，已忽略"
+        GPU_AUTOSTART="no"
+        return 0
+    fi
+    if [ -z "${AUTOSTART_FLAG}" ] && [ -z "${GPU_AUTOSTART}" ]; then
+        local saved
+        saved="$(read_conf_value GPU_AUTOSTART 2>/dev/null || true)"
+        GPU_AUTOSTART="${saved:-no}"
+        [ "${GPU_AUTOSTART}" = "yes" ] && log "沿用上次的设置：开机自动拉起 startx"
+    fi
+    case "${GPU_AUTOSTART}" in yes|no) ;; *) GPU_AUTOSTART="no" ;; esac
+    [ "${GPU_AUTOSTART}" = "yes" ] || return 0
+
+    local b
+    for b in /usr/bin/startx /usr/local/bin/startx; do
+        [ -x "$b" ] && STARTX_BIN="$b" && break
+    done
+    [ -n "${STARTX_BIN}" ] || STARTX_BIN="$(command -v startx 2>/dev/null || true)"
+    [ -n "${STARTX_BIN}" ] || die "--gpu-autostart 需要 startx（apt 包 xinit）"
+    command -v chvt >/dev/null 2>&1 \
+        || warn "没找到 chvt（apt 包 kbd）：开机时可能切不到 tty${AUTOSTART_TTY}，X 起不来就装一下 kbd"
+    return 0
 }
 
 # x11vnc 需要 X 的授权 cookie。优先显式参数，其次从当前 Xorg 命令行解析
@@ -443,7 +483,7 @@ install_packages() {
     local core
     if [ "${MODE}" = "gpu" ]; then
         # GPU 模式只需要 x11vnc 接管现有 Xorg；tigervnc-tools 仅用于提供 vncpasswd
-        core="x11vnc tigervnc-scraping-server novnc websockify tigervnc-tools xauth x11-xserver-utils"
+        core="x11vnc tigervnc-scraping-server novnc websockify tigervnc-tools xauth x11-xserver-utils kbd"
     else
         core="tigervnc-standalone-server tigervnc-common novnc websockify xinit xauth dbus-x11 xfonts-base x11-xserver-utils"
     fi
@@ -515,7 +555,7 @@ generate_xauth() {
 # 当前磁盘上存在哪些单元（单进程模式 2 个，拆分模式 3 个）
 unit_list() {
     local u
-    for u in "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_VNC}" "${UNIT_X11VNC}" "${UNIT_WEB}"; do
+    for u in "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_VNC}" "${UNIT_X11VNC}" "${UNIT_XORG}" "${UNIT_WEB}"; do
         [ -f "${UNIT_DIR}/${u}" ] && printf '%s\n' "${u}"
     done
     return 0
@@ -524,11 +564,15 @@ unit_list() {
 # 只保留当前模式需要的单元，其它模式的单元 stop + 删除。
 # 切到 GPU 时这里只可能停掉 fnwebdesk 自己的 Xvnc/xinit，不会碰用户的 Xorg。
 prune_other_units() { # $1 = 要保留的模式
-    local keep="$1" keep_unit u
+    local keep="$1" keep_unit u ga
     keep_unit="$(active_vnc_unit "${keep}")"
-    for u in "${UNIT_VNC}" "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_X11VNC}"; do
+    ga="${GPU_AUTOSTART}"
+    [ -n "${ga}" ] || ga="$(read_conf_value GPU_AUTOSTART 2>/dev/null || true)"
+    for u in "${UNIT_VNC}" "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_X11VNC}" "${UNIT_XORG}"; do
         [ "${u}" = "${keep_unit}" ] && continue
         [ "${keep}" = "split" ] && [ "${u}" = "${UNIT_SESSION}" ] && continue
+        # 自动启动单元只在 gpu + 开关打开时保留
+        [ "${u}" = "${UNIT_XORG}" ] && [ "${keep}" = "gpu" ] && [ "${ga}" = "yes" ] && continue
         if unit_exists "${u}"; then
             systemctl disable --now "${u}" >/dev/null 2>&1 || true
             rm -f "${UNIT_DIR}/${u}"
@@ -726,6 +770,61 @@ WantedBy=multi-user.target
 EOF
 }
 
+# GPU 模式 + --gpu-autostart：由 systemd 在指定 tty 上直接执行 startx。
+# 手工 startx 的痛点是「没人登录就没有桌面」，这个单元把它变成开机即起。
+# 三个关键点：
+#   - PAMName=login + TTYPath：Debian 的 Xorg 不是 setuid，非 root 启动要靠 logind 的
+#     TakeDevice 拿 /dev/dri/card0 的 DRM master，没有真实登录会话就拿不到；
+#   - ExecStartPre 里的 chvt：logind 只把 DRM 设备交给「活动会话」，先切到该 tty；
+#   - 清 /tmp/.X<n>-lock：上次异常退出留下的锁会让 Xorg 报 "Server is already active"。
+write_units_xorg() {
+    local n_disp="${DISPLAY_NUM#:}"
+    mkdir -p "${UNIT_DIR}"
+    cat > "${UNIT_DIR}/${UNIT_XORG}" <<EOF
+[Unit]
+Description=fnwebdesk · startx on tty${AUTOSTART_TTY} → Xorg ${DISPLAY_NUM} (GPU desktop, 开机自启)
+After=systemd-user-sessions.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Conflicts=getty@tty${AUTOSTART_TTY}.service
+Before=${UNIT_X11VNC}
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=${DESKTOP_USER}
+PAMName=login
+TTYPath=/dev/tty${AUTOSTART_TTY}
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=no
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty${AUTOSTART_TTY}
+
+Environment=HOME=${USER_HOME}
+Environment=USER=${DESKTOP_USER}
+Environment=LOGNAME=${DESKTOP_USER}
+Environment=SHELL=/bin/bash
+Environment=XDG_RUNTIME_DIR=/run/user/${DESKTOP_UID}
+Environment=XDG_SESSION_TYPE=x11
+Environment=XDG_SESSION_CLASS=user
+Environment=DISPLAY=${DISPLAY_NUM}
+
+ExecStartPre=+/bin/sh -c 'mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix; rm -f /tmp/.X${n_disp}-lock /tmp/.X11-unix/X${n_disp}'
+ExecStartPre=+/bin/sh -c 'chvt ${AUTOSTART_TTY} 2>/dev/null || true'
+ExecStart=${STARTX_BIN} -- ${DISPLAY_NUM}
+
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
 write_units() {
     WEB_VNC_UNIT="$(active_vnc_unit "${MODE}")"
     case "${MODE}" in
@@ -733,6 +832,14 @@ write_units() {
         split) write_units_split ;;
         *)     write_units_single ;;
     esac
+    # 自动启动单元只在 gpu + 开关打开时需要，否则顺手清掉
+    if [ "${MODE}" = "gpu" ] && [ "${GPU_AUTOSTART}" = "yes" ]; then
+        write_units_xorg
+    elif unit_exists "${UNIT_XORG}"; then
+        systemctl disable --now "${UNIT_XORG}" >/dev/null 2>&1 || true
+        rm -f "${UNIT_DIR}/${UNIT_XORG}"
+        log "已移除自动启动单元：${UNIT_XORG}"
+    fi
     write_units_web
     systemctl daemon-reload
 }
@@ -751,6 +858,8 @@ write_conf() {
         echo "LOCALE=${LANG_VAL}"
         echo "MODE=${MODE}"
         [ "${MODE}" = "gpu" ] && echo "XAUTH=${X11VNC_AUTH}"
+        [ "${MODE}" = "gpu" ] && echo "GPU_AUTOSTART=${GPU_AUTOSTART}"
+        [ "${MODE}" = "gpu" ] && [ "${GPU_AUTOSTART}" = "yes" ] && echo "UNIT_XORG=${UNIT_XORG}"
         echo "AUTOLOGIN=${AUTOLOGIN}"
         [ "${AUTOLOGIN}" = "on" ] && echo "VNC_PASSWORD=${VNC_PASSWORD}"
         echo "UNIT_VNC=$(active_vnc_unit "${MODE}")"
@@ -782,7 +891,10 @@ do_install() {
         find_x11vnc || die "没找到 x11vnc，请先执行：apt-get install -y x11vnc"
         find_x0vncserver || true   # 装了就用，没装回落 x11vnc
         resolve_xauth
-        if [ -z "${FNWEBDESK_SKIP_X_CHECK:-}" ]; then
+        resolve_autostart
+        if [ "${GPU_AUTOSTART}" = "yes" ]; then
+            log "自动启动：由 systemd 在 tty${AUTOSTART_TTY} 上拉起 startx（${STARTX_BIN}），部署后无需人工执行"
+        elif [ -z "${FNWEBDESK_SKIP_X_CHECK:-}" ]; then
             local xsock="/tmp/.X11-unix/X${DISPLAY_NUM#:}"
             [ -S "${xsock}" ] || die "GPU 模式需要物理 X 已运行：没找到 ${xsock}。
     请先在物理终端执行 startx（或确认 --display 是 :0），再重跑 install --gpu。
@@ -806,7 +918,11 @@ do_install() {
         elif [ -z "${RESOLUTION_FLAG}" ]; then
             RESOLUTION="physical"
         fi
-        log "x11vnc：${X11VNC_BIN}｜接管 display ${DISPLAY_NUM}｜Xauthority：${X11VNC_AUTH}"
+        if [ -n "${X0VNC_BIN}" ]; then
+            log "VNC 后端：${X0VNC_BIN}（支持 SetDesktopSize，分辨率可随窗口自适应）｜接管 display ${DISPLAY_NUM}"
+        else
+            log "VNC 后端：${X11VNC_BIN}（不支持 SetDesktopSize，分辨率固定）｜接管 display ${DISPLAY_NUM}｜Xauthority：${X11VNC_AUTH}"
+        fi
     else
         find_xvnc   || die "没找到 Xvnc/Xtigervnc，tigervnc-standalone-server 可能没装好"
         [ -x "${XINIT_BIN}" ] || die "没找到 xinit（apt 包 xinit）"
@@ -854,7 +970,11 @@ do_install() {
 
     case "${MODE}" in
         gpu)
-            log "模式：GPU 物理桌面（x11vnc 接管 ${DISPLAY_NUM}；Xorg 由 startx 管理，本服务不重启它）"
+            if [ "${GPU_AUTOSTART}" = "yes" ]; then
+                log "模式：GPU 物理桌面（VNC 接管 ${DISPLAY_NUM}；Xorg 由 ${UNIT_XORG} 开机自启）"
+            else
+                log "模式：GPU 物理桌面（VNC 接管 ${DISPLAY_NUM}；Xorg 由 startx 管理，本服务不重启它）"
+            fi
             remove_noblank
             rm -f "${XAUTH_FILE}"
             ;;
@@ -885,6 +1005,18 @@ do_install() {
     case "${MODE}" in
         gpu)
             systemctl enable "${UNIT_X11VNC}" "${UNIT_WEB}" >/dev/null 2>&1 || true
+            if [ "${GPU_AUTOSTART}" = "yes" ]; then
+                # 先由 systemd 拉起 startx，等物理 X 就绪再让 VNC 接管
+                systemctl enable "${UNIT_XORG}" >/dev/null 2>&1 || true
+                systemctl restart "${UNIT_XORG}"
+                local xw=0
+                while [ ! -S "/tmp/.X11-unix/X${DISPLAY_NUM#:}" ] && [ "${xw}" -lt 40 ]; do
+                    sleep 1
+                    xw=$((xw + 1))
+                done
+                [ -S "/tmp/.X11-unix/X${DISPLAY_NUM#:}" ] \
+                    || warn "40 秒内没等到 /tmp/.X11-unix/X${DISPLAY_NUM#:}，看 journalctl -u ${UNIT_XORG} -n 40"
+            fi
             systemctl restart "${UNIT_X11VNC}"
             sleep 2
             ;;
@@ -969,7 +1101,8 @@ print_summary() {
     printf ' 桌面用户 : %s   显示 : %s   分辨率 : %s\n' "${DESKTOP_USER}" "${DISPLAY_NUM}" "${RESOLUTION}"
     printf ' VNC 端口 : 127.0.0.1:%s（固定只监听本机）\n' "${VNC_PORT}"
     case "${MODE}" in
-        gpu)   printf ' 运行模式 : GPU 物理桌面（x11vnc 接管 %s，Xorg 不由本服务重启）\n' "${DISPLAY_NUM}" ;;
+        gpu)   printf ' 运行模式 : GPU 物理桌面（VNC 接管 %s，%s）\n' "${DISPLAY_NUM}" \
+               "$([ "${GPU_AUTOSTART}" = "yes" ] && echo "Xorg 由 ${UNIT_XORG} 自启" || echo "Xorg 由 startx 手动管理")" ;;
         split) printf ' 运行模式 : 拆分（Xvnc 常驻，会话可单独重启）\n' ;;
         *)     printf ' 运行模式 : 单进程（会话结束会重建整个 X 栈）\n' ;;
     esac
@@ -984,8 +1117,15 @@ print_summary() {
     fi
     if [ "${MODE}" = "gpu" ]; then
         echo
-        echo " GPU 提示 : 物理桌面先由 startx 拉起；换成 DP 诱骗器后无需改配置，"
-        echo "            只要 Xorg 仍认为有输出，x11vnc 就能继续采集画面。"
+        if [ "${GPU_AUTOSTART}" = "yes" ]; then
+            printf ' 自动启动 : 已开启，systemd 会在 tty%s 上拉起 startx（%s）\n' \
+                "${AUTOSTART_TTY}" "${UNIT_XORG}"
+            echo "            重启后无需登录、无需手敲 startx；物理屏切回控制台按 Ctrl+Alt+F1"
+        else
+            echo " GPU 提示 : 物理桌面先由 startx 拉起；换成 DP 诱骗器后无需改配置，"
+            echo "            只要 Xorg 仍认为有输出，VNC 就能继续采集画面。"
+            echo "            想开机自动拉起：重跑 install --gpu --gpu-autostart"
+        fi
     fi
     echo
     echo " 常用命令 :"
@@ -1038,8 +1178,12 @@ do_status() {
     [ -n "${run_mode}" ] || run_mode="$([ -f "${UNIT_DIR}/${UNIT_XVNC}" ] && echo split || echo single)"
     case "${run_mode}" in
         gpu)
-            printf '  gpu：x11vnc 接管已有物理 X（%s），Xorg/startx 不由本服务管理\n' "${run_disp:-:0}"
-            printf '  物理 X socket：%s\n' "$([ -S "/tmp/.X11-unix/X${run_disp#:}" ] && echo "就绪（显卡输出正常）" || echo "未找到（请先在物理终端执行 startx）")"
+            printf '  gpu：VNC 接管已有物理 X（%s），Xorg/startx 不由 VNC 服务管理\n' "${run_disp:-:0}"
+            printf '  物理 X socket：%s\n' "$([ -S "/tmp/.X11-unix/X${run_disp#:}" ] && echo "就绪（显卡输出正常）" || echo "未找到（先执行 startx，或用 --gpu-autostart 让 systemd 拉起）")"
+            if [ "$(read_conf_value GPU_AUTOSTART 2>/dev/null)" = "yes" ]; then
+                printf '  自动启动：%s（%s）\n' "${UNIT_XORG}" \
+                    "$(systemctl is-active "${UNIT_XORG}" 2>/dev/null || echo unknown)"
+            fi
             ;;
         split) printf '  split：Xvnc 常驻，会话崩了只重启会话（VNC 连接不断）\n' ;;
         *)     printf '  single：xinit 一起拉起，会话结束会重建整个 X 栈\n' ;;
@@ -1234,9 +1378,10 @@ do_uninstall() {
     home="$(getent passwd "${u}" | cut -d: -f6)"
 
     log "停止并移除服务"
-    systemctl disable --now "${UNIT_WEB}" "${UNIT_VNC}" "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_X11VNC}" >/dev/null 2>&1 || true
+    systemctl disable --now "${UNIT_WEB}" "${UNIT_VNC}" "${UNIT_XVNC}" "${UNIT_SESSION}" "${UNIT_X11VNC}" "${UNIT_XORG}" >/dev/null 2>&1 || true
     rm -f "${UNIT_DIR}/${UNIT_VNC}" "${UNIT_DIR}/${UNIT_WEB}" \
-          "${UNIT_DIR}/${UNIT_XVNC}" "${UNIT_DIR}/${UNIT_SESSION}" "${UNIT_DIR}/${UNIT_X11VNC}"
+          "${UNIT_DIR}/${UNIT_XVNC}" "${UNIT_DIR}/${UNIT_SESSION}" "${UNIT_DIR}/${UNIT_X11VNC}" \
+          "${UNIT_DIR}/${UNIT_XORG}"
     prune_unit_backups
     systemctl daemon-reload
     [ -n "${home}" ] && rm -f "${home}/.vnc/fnwebdesk.passwd"
@@ -1274,7 +1419,11 @@ do_cleanup() {
     local mode active
     mode="$(read_conf_value MODE 2>/dev/null)"; mode="${mode:-single}"
     active="$(active_vnc_unit "${mode}")"
-    log "当前模式：${mode}；保留 ${active} / ${UNIT_WEB}"
+    local keep_list="${active} / ${UNIT_WEB}"
+    if [ "${mode}" = "gpu" ] && [ "$(read_conf_value GPU_AUTOSTART 2>/dev/null)" = "yes" ]; then
+        keep_list="${keep_list} / ${UNIT_XORG}（开机自启）"
+    fi
+    log "当前模式：${mode}；保留 ${keep_list}"
 
     prune_other_units "${mode}"
     prune_unit_backups

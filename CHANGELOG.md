@@ -21,6 +21,9 @@
 - **GPU 模式的分辨率自适应**：noVNC 入口带 `resize=remote`，会请求服务端 `SetDesktopSize`。
   虚拟屏的 `Xvnc` 原生支持；`x11vnc` 会静默忽略，所以 GPU 模式改为优先使用 TigerVNC 的
   `X0tigervnc`（`tigervnc-scraping-server`），它用 XRandR 真正改分辨率，未安装时自动回落。
+- **`--gpu-autostart`（GPU 模式下自启桌面）**：额外生成 `fnwebdesk-xorg.service`，由 systemd
+  在 `tty2` 上用 logind 登录会话执行 `startx`，开机即有桌面，不必登录后手敲；
+  `--no-gpu-autostart` 关闭，开关记在 `deploy.conf` 的 `GPU_AUTOSTART=`，`uninstall` 会一并清掉。
 
 ### Changed
 
