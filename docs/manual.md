@@ -247,6 +247,13 @@ fnwebdesk 只负责把这块真实屏幕转成网页。
 开机即有桌面（物理屏想回控制台按 `Ctrl+Alt+F1`）。关掉用 `--no-gpu-autostart`，
 开关记在 `deploy.conf` 的 `GPU_AUTOSTART=` 里；`uninstall` 会一并移除该单元。
 
+**关于 `~/.xinitrc`**：GPU 模式 `install` 会检查它，若会话是用 `exec <命令>` 启动的，会改写成
+`setsid --wait <命令>`，原文件备份为 `~/.xinitrc.fnwebdesk-orig`（`uninstall` 时还原）。
+原因是 `startx` 会把 tty 作为整个会话的控制终端继承下去，会话里一旦有后台进程组读终端
+（例如某个应用 spawn 了 `bash -i`），内核会向整个进程组发 `SIGTTIN`，整个桌面进入 stopped，
+表现为「Xorg 还活着、网页还连着、但画面彻底冻住」，而且 `kill -CONT` 后立刻又被冻住。
+`setsid --wait` 让会话在全新会话里运行、不持有控制终端，从机制上消除这个故障。
+
 ```
 startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
                         ▲

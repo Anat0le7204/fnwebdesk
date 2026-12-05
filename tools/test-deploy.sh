@@ -199,6 +199,9 @@ export FNWEBDESK_XSESSION_D="${SB}/xsession.d"
 # 模拟 startx 生成的授权文件（GPU 模式要把它的路径写进 unit）
 : > "${SB_HOME}/.Xauthority"
 
+# 模拟用户原来的 ~/.xinitrc（GPU 模式 install 会改成 setsid --wait 并备份）
+printf '#!/bin/sh\nexec startxfce4\n' > "${SB_HOME}/.xinitrc"
+
 pass=0; fail=0
 ok()  { echo "  ✓ $1"; pass=$((pass+1)); }
 bad() { echo "  ✗ $1"; fail=$((fail+1)); }
@@ -335,13 +338,19 @@ check "deploy.conf 记录 UNIT_VNC=x11vnc" "grep -q '^UNIT_VNC=fnwebdesk-x11vnc.
 check "旧 Xvnc 授权文件已清理" "[ ! -e '${FNWEBDESK_CONF_DIR}/Xauthority' ]"
 check "虚拟屏免黑屏片段已清理" "[ ! -f '${SB}/xsession.d/99fnwebdesk-noblank' ]"
 OUT="$(bash "${DEPLOY}" status 2>&1)"
-check "status 如实显示 GPU 模式" "echo \"\${OUT}\" | grep -q 'gpu：x11vnc 接管'"
+check "status 如实显示 GPU 模式" "echo \"\${OUT}\" | grep -q 'gpu：VNC 接管'"
+
+check "~/.xinitrc 改写成 setsid --wait" "grep -q '^setsid --wait startxfce4$' '${SB_HOME}/.xinitrc'"
+check "原始 ~/.xinitrc 已备份" "[ -f '${SB_HOME}/.xinitrc.fnwebdesk-orig' ]"
+check "备份里仍是原来的 exec 写法" "grep -q '^exec startxfce4$' '${SB_HOME}/.xinitrc.fnwebdesk-orig'"
 
 echo "5.96) 不带参数重跑 install 沿用 gpu 且保持 :0"
 bash "${DEPLOY}" install >/dev/null 2>&1
 check "模式没被切回虚拟屏" "[ -f '${GPU_UNIT}' ] && [ ! -f '${VNC_UNIT}' ]"
 check "display 仍是 :0" "grep -q '^DISPLAY=:0$' '${CONF}'"
 check "deploy.conf 仍是 MODE=gpu" "grep -q '^MODE=gpu$' '${CONF}'"
+xr_hits="$(grep -c 'setsid --wait' "${SB_HOME}/.xinitrc")"
+check "重复 install 不会重复改写 ~/.xinitrc" "[ ${xr_hits} = 1 ]"
 
 echo "5.97) cleanup 清掉旧模式残留单元"
 : > "${FNWEBDESK_UNIT_DIR}/fnwebdesk-xvnc.service"
@@ -364,6 +373,7 @@ check "单元文件已删除" "[ ! -f '${VNC_UNIT}' ] && [ ! -f '${WEB_UNIT}' ]"
 check "配置目录已删除" "[ ! -d '${FNWEBDESK_CONF_DIR}' ]"
 check "VNC 密码文件已删除" "[ ! -f '${SB_HOME}/.vnc/fnwebdesk.passwd' ]"
 check "免黑屏片段已清理" "[ ! -f '${SB}/xsession.d/99fnwebdesk-noblank' ]"
+check "卸载后恢复原始 ~/.xinitrc" "grep -q '^exec startxfce4$' '${SB_HOME}/.xinitrc'"
 
 # 收尾：确保桩监听都停掉
 for f in "${SB}"/run/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; done

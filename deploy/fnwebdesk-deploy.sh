@@ -43,7 +43,14 @@
 #   --single                 回到单进程模式（xinit 一起拉起，会话结束则整条 X 栈重建）
 #
 # 本脚本不会改动你的 XRDP（3389）、~/.xsession、/etc/xrdp，两套桌面互不影响。
-# --gpu 模式也不会停止/重启你的 Xorg：它只连接已经存在的物理 display。
+# --gpu 模式也不会停止/重启你的 Xorg：它只连接已经存在的物理 display
+# （除非显式加 --gpu-autostart，让 systemd 在 tty 上拉起 startx）。
+#
+# GPU 模式下会接管 ~/.xinitrc：若是 `exec <会话命令>` 的写法，改成 `setsid --wait <会话命令>`，
+# 原文件备份为 ~/.xinitrc.fnwebdesk-orig（uninstall 时还原）。原因：startx 会把 tty 作为整个
+# 会话的控制终端继承下去，会话里任何「后台进程组」去读终端（例如应用 spawn 了 bash -i），
+# 内核就向整个进程组发 SIGTTIN，整个桌面进入 stopped —— 表现为「Xorg 还活着、网页还连着，
+# 但画面彻底冻住」，而且 kill -CONT 恢复后立刻又被冻住。
 # ============================================================
 set -uo pipefail
 
@@ -261,6 +268,66 @@ resolve_autostart() {
     command -v chvt >/dev/null 2>&1 \
         || warn "没找到 chvt（apt 包 kbd）：开机时可能切不到 tty${AUTOSTART_TTY}，X 起不来就装一下 kbd"
     return 0
+}
+
+# 桌面会话脱离控制终端：把 ~/.xinitrc 里最后一条 `exec <命令>` 改写成
+# `setsid --wait <命令>`。只动这一行，其余内容（xmodmap / xset 之类）原样保留；
+# 原文件备份为 ~/.xinitrc.fnwebdesk-orig，uninstall 时还原。
+ensure_xinitrc() {
+    [ "${MODE}" = "gpu" ] || return 0
+    local xr="${USER_HOME}/.xinitrc"
+
+    if [ -f "${xr}" ] && grep -qE '^[[:space:]]*setsid[[:space:]]+--wait[[:space:]]' "${xr}"; then
+        log "~/.xinitrc 已是 setsid --wait 写法，无需改动"
+        return 0
+    fi
+
+    if [ ! -e "${xr}" ]; then
+        {
+            echo '#!/bin/sh'
+            echo '# fnwebdesk：桌面会话脱离控制终端，避免后台进程读 tty 触发 SIGTTIN 把整个会话停住'
+            echo 'setsid --wait startxfce4'
+        } > "${xr}"
+        chown "${DESKTOP_USER}:" "${xr}" 2>/dev/null || true
+        chmod 755 "${xr}"
+        log "已创建 ${xr}：setsid --wait startxfce4"
+        return 0
+    fi
+
+    local found ln cmd
+    found="$(grep -nE '^[[:space:]]*exec[[:space:]]+' "${xr}" | tail -n 1)"
+    if [ -z "${found}" ]; then
+        warn "${xr} 里没有可识别的 exec 行，保持原样。"
+        warn "  若遇到过「画面整个冻住」，把会话启动那行改成：setsid --wait <原命令>"
+        return 0
+    fi
+    ln="${found%%:*}"
+    cmd="${found#*:}"
+    cmd="$(printf '%s' "${cmd}" | sed -e 's/^[[:space:]]*exec[[:space:]]*//')"
+
+    [ -f "${xr}.fnwebdesk-orig" ] || cp -a "${xr}" "${xr}.fnwebdesk-orig"
+    awk -v n="${ln}" -v c="${cmd}" '
+        NR == n {
+            print "# fnwebdesk：脱离控制终端后再启动会话，避免后台进程读 tty 触发 SIGTTIN 把整个桌面停住"
+            print "setsid --wait " c
+            next
+        }
+        { print }
+    ' "${xr}" > "${xr}.fnwebdesk-tmp" && mv -f "${xr}.fnwebdesk-tmp" "${xr}"
+    chown "${DESKTOP_USER}:" "${xr}" 2>/dev/null || true
+    chmod 755 "${xr}"
+    log "已改写 ${xr}：exec → setsid --wait（原文件备份为 .xinitrc.fnwebdesk-orig）"
+    return 0
+}
+
+# 卸载时把 ensure_xinitrc 改过的文件还原，不给用户留半截配置。
+restore_xinitrc() {
+    local home="$1"
+    [ -n "${home}" ] || return 0
+    if [ -f "${home}/.xinitrc.fnwebdesk-orig" ]; then
+        mv -f "${home}/.xinitrc.fnwebdesk-orig" "${home}/.xinitrc"
+        log "已恢复原始 ~/.xinitrc（来自 .xinitrc.fnwebdesk-orig）"
+    fi
 }
 
 # x11vnc 需要 X 的授权 cookie。优先显式参数，其次从当前 Xorg 命令行解析
@@ -897,6 +964,7 @@ do_install() {
         find_x0vncserver || true   # 装了就用，没装回落 x11vnc
         resolve_xauth
         resolve_autostart
+        ensure_xinitrc
         if [ "${GPU_AUTOSTART}" = "yes" ]; then
             log "自动启动：由 systemd 在 tty${AUTOSTART_TTY} 上拉起 startx（${STARTX_BIN}），部署后无需人工执行"
         elif [ -z "${FNWEBDESK_SKIP_X_CHECK:-}" ]; then
@@ -1391,6 +1459,7 @@ do_uninstall() {
     systemctl daemon-reload
     [ -n "${home}" ] && rm -f "${home}/.vnc/fnwebdesk.passwd"
     rm -f "${XAUTH_FILE}"
+    restore_xinitrc "${home}"
 
     local un_mode
     un_mode="$(read_conf_value MODE 2>/dev/null || true)"

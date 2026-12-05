@@ -138,7 +138,7 @@ The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` witho
 - Plain HTTP — put it behind a TLS reverse proxy before exposing it to the internet.
 - Desktop is **independent** from your XRDP session (XRDP sessions are created per connection).
 - Screen locking is disabled inside the virtual web session (unlocking over VNC is not possible).
-- `--gpu` mode mirrors the physical desktop. Browser-driven resizing works only when `tigervnc-scraping-server` is installed (the backend then prefers `X0tigervnc`, which resizes the X screen via XRandR; `x11vnc` ignores the request). If `startx` is restarted, re-run `install --gpu` so the VNC server picks up the new `/tmp/serverauth.*`.
+- `--gpu` mode mirrors the physical desktop. Browser-driven resizing works only when `tigervnc-scraping-server` is installed (the backend then prefers `X0tigervnc`, which resizes the X screen via XRandR; `x11vnc` ignores the request). If `startx` is restarted, re-run `install --gpu` so the VNC server picks up the new `/tmp/serverauth.*`. `install --gpu` also rewrites `~/.xinitrc` (`exec <cmd>` → `setsid --wait <cmd>`, original kept as `~/.xinitrc.fnwebdesk-orig` and restored on `uninstall`) so the session has no controlling terminal — otherwise a background process reading the tty gets SIGTTIN and freezes the whole desktop.
 
 ## Development
 

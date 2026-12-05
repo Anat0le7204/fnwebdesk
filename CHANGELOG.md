@@ -33,6 +33,9 @@
   5901/6080 抢端口。
 - 构建/图标脚本改用 `python3`（Debian 12 默认没有 `python` 命令）。
 - 部署测试从 72 项增加到 98 项。
+- GPU 模式 `install` 会接管 `~/.xinitrc`：把会话启动的 `exec <命令>` 改写成 `setsid --wait <命令>`
+  （原文件备份为 `~/.xinitrc.fnwebdesk-orig`，`uninstall` 时还原），让桌面会话脱离控制终端，
+  避免后台进程读 tty 触发 `SIGTTIN` 把整个会话停住。
 
 ### Fixed
 

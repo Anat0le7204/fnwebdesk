@@ -167,6 +167,11 @@ startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
 - **开机自启（可选）**：加 `--gpu-autostart` 会额外生成 `fnwebdesk-xorg.service`，由 systemd 在
   `tty2` 上用 logind 登录会话执行 `startx`，开机就有桌面，不用登录后手敲；物理屏回控制台按
   `Ctrl+Alt+F1`。关掉：`install --gpu --no-gpu-autostart`。
+- **会话不会被冻住**：`install --gpu` 会检查 `~/.xinitrc`，把会话启动的 `exec <命令>` 改写成
+  `setsid --wait <命令>`（原文件备份为 `~/.xinitrc.fnwebdesk-orig`，`uninstall` 时还原）。
+  这样桌面会话不再持有控制终端——否则会话里任何后台进程去读 tty（典型如某个应用 spawn 了
+  `bash -i`），内核就会向整个进程组发 `SIGTTIN`，整个桌面进入 stopped，表现为「Xorg 还活着、
+  网页还连着，但画面彻底冻住」，而且 `kill -CONT` 恢复后立刻又被冻住。
 - **安全回滚**：`install --single` 会停掉 x11vnc、恢复虚拟屏 Xvnc，并自动把 display 切回 `:1`，
   不会去抢物理 `:0`。
 - **清残留**：`cleanup` 只删除本应用旧模式生成的单元、`/etc/fnwebdesk/Xauthority` 和
