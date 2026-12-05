@@ -264,7 +264,7 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 | 系统 | Debian 12 (bookworm)，飞牛 fnOS 1.x |
 | 桌面 | XFCE 4.18（`xfce4-session`），其它 X 会话理论上可用但未验证 |
 | TigerVNC | 1.12（Debian 12 仓库版）；1.13 亦可，参数兼容 |
-| x11vnc | Debian 12 仓库版（`--gpu` 模式使用） |
+| x11vnc | Debian 12 仓库版（**可选**：`--gpu` 模式优先用 `tigervnc-scraping-server` 的 `X0tigervnc`，没装才回落它） |
 | tigervnc-scraping-server | Debian 12 仓库版（可选；`--gpu` 模式下提供 `X0tigervnc`，支持分辨率自适应） |
 | 架构 | x86_64 已验证；arm64 理论上可用（依赖同源包） |
 | Node.js | 仅打包/自测需要，**运行时不依赖** |

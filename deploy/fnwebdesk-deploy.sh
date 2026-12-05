@@ -550,7 +550,7 @@ install_packages() {
     local core
     if [ "${MODE}" = "gpu" ]; then
         # GPU 模式只需要 x11vnc 接管现有 Xorg；tigervnc-tools 仅用于提供 vncpasswd
-        core="x11vnc tigervnc-scraping-server novnc websockify tigervnc-tools xauth x11-xserver-utils kbd"
+        core="tigervnc-scraping-server novnc websockify tigervnc-tools xauth x11-xserver-utils kbd"
     else
         core="tigervnc-standalone-server tigervnc-common novnc websockify xinit xauth dbus-x11 xfonts-base x11-xserver-utils"
     fi
@@ -806,6 +806,9 @@ EOF
 # 所以这里不需要为诱骗器改任何参数。
 write_units_gpu() {
     local n_disp="${DISPLAY_NUM#:}"
+    # 没装 x11vnc 时用 /bin/false 占位：回落分支的写法保留（便于阅读和测试断言），
+    # 但真走到那里会立刻非零退出，而不是执行一个空命令。
+    local xv_fallback="${X11VNC_BIN:-/bin/false}"
     mkdir -p "${UNIT_DIR}"
     cat > "${UNIT_DIR}/${UNIT_X11VNC}" <<EOF
 [Unit]
@@ -831,7 +834,7 @@ RuntimeDirectoryMode=0700
 # BlacklistThreshold（默认 5）就把 127.0.0.1 拉黑，此后所有 noVNC 连接一律被拒
 # （RFB 3.3 + connection failed），表现为「网页能打开、桌面连不上」。
 # 端口只监听 127.0.0.1，本来没有暴力破解面，黑名单在这里没有安全价值。
-ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; if [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ]; then XA="\$(ls -t /tmp/serverauth.* 2>/dev/null | head -1)"; [ -n "\$XA" ] && export XAUTHORITY="\$XA"; exec ${X0VNC_BIN} -display ${DISPLAY_NUM} -rfbport ${VNC_PORT} -localhost=1 -PasswordFile=${PASS_FILE} -SecurityTypes VncAuth -AlwaysShared=1 -UseBlacklist=0; fi; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${X11VNC_BIN} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -xrandr resize -norc -desktop "Web Desk (GPU)"'
+ExecStart=/bin/sh -c 'i=0; while [ ! -S /tmp/.X11-unix/X${n_disp} ]; do i=\$((i+1)); [ "\$i" -ge 300 ] && exit 1; sleep 1; done; if [ -n "${X0VNC_BIN}" ] && [ -x "${X0VNC_BIN}" ]; then XA="\$(ls -t /tmp/serverauth.* 2>/dev/null | head -1)"; [ -n "\$XA" ] && export XAUTHORITY="\$XA"; exec ${X0VNC_BIN} -display ${DISPLAY_NUM} -rfbport ${VNC_PORT} -localhost=1 -PasswordFile=${PASS_FILE} -SecurityTypes VncAuth -AlwaysShared=1 -UseBlacklist=0; fi; AUTH="${X11VNC_AUTH}"; [ -r "\$AUTH" ] || AUTH=guess; exec ${xv_fallback} -display ${DISPLAY_NUM} -auth "\$AUTH" -rfbport ${VNC_PORT} -localhost -rfbauth ${PASS_FILE} -forever -shared -repeat -xrandr resize -norc -desktop "Web Desk (GPU)"'
 Restart=always
 RestartSec=2
 KillMode=control-group
@@ -960,8 +963,11 @@ do_install() {
     detect_ws_heartbeat
 
     if [ "${MODE}" = "gpu" ]; then
-        find_x11vnc || die "没找到 x11vnc，请先执行：apt-get install -y x11vnc"
-        find_x0vncserver || true   # 装了就用，没装回落 x11vnc
+        find_x0vncserver || true   # 首选：TigerVNC 的 X0tigervnc（支持分辨率自适应）
+        find_x11vnc || true        # 可选回落：x11vnc（不装也能跑）
+        if [ -z "${X0VNC_BIN}" ] && [ -z "${X11VNC_BIN}" ]; then
+            die "GPU 模式需要一个 VNC 后端：apt-get install -y tigervnc-scraping-server（推荐）或 apt-get install -y x11vnc"
+        fi
         resolve_xauth
         resolve_autostart
         ensure_xinitrc
@@ -1482,7 +1488,7 @@ do_uninstall() {
     done
 
     rm -rf "${CONF_DIR}"
-    log "已卸载（noVNC / tigervnc / x11vnc 软件包保留，需要时：apt-get remove --purge novnc websockify tigervnc-standalone-server x11vnc）"
+    log "已卸载（noVNC / tigervnc 软件包保留，需要时：apt-get remove --purge novnc websockify tigervnc-scraping-server tigervnc-standalone-server）"
     log "你的 Xorg（GPU 物理桌面）、XRDP（3389）与 ~/.xsession 全程没被改动。"
 }
 

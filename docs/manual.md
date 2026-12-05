@@ -267,7 +267,7 @@ startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
 | X server | `Xvnc :1`，由 fnwebdesk 启动 | `Xorg :0`，由你的 `startx` 启动 |
 | 谁管 X 生命周期 | systemd 单元 | **你自己**（脚本不停止/重启 Xorg） |
 | 分辨率 | `--resolution` 可改 | 由 Xorg/显示器/诱骗器 EDID 决定 |
-| VNC 后端 | TigerVNC `Xvnc` | `x11vnc` |
+| VNC 后端 | TigerVNC `Xvnc` | `X0tigervnc`（首选，支持分辨率自适应）；未装则回落 `x11vnc` |
 | 显示器 | 不需要 | DP 显示器或 DP 诱骗器 |
 
 #### 2.7.1 切换前检查
