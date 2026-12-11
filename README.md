@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Debian%2012-0891b2.svg)](#兼容性)
 [![Shell](https://img.shields.io/badge/shell-bash%204%2B-4EAA25.svg)](deploy/fnwebdesk-deploy.sh)
 [![Tests](https://img.shields.io/badge/tests-129%20assertions-blue.svg)](tools/)
-[![Version](https://img.shields.io/badge/version-1.2.1-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.2-orange.svg)](CHANGELOG.md)
 
 [快速开始](#快速开始) · [架构](#架构) · [配置](#配置项) · [排障](docs/manual.md#5-断连排查novnc-顶部显示无法连接到服务器) · [常见问题](#常见问题) · [English](README.en.md)
 
@@ -136,7 +136,6 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 | `--web-port 6080` | `6080` | noVNC 端口；FPK 默认反代到它 |
 | `--bind 127.0.0.1` | `127.0.0.1` | 设成 `0.0.0.0` 可局域网直连 6080（不建议公网） |
 | `--password xxx` | 沿用上次 / 随机 | VNC 密码，只允许字母数字与 `_ . ! @ -` |
-| `--autologin on\|off` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
 | `--display :1` | `:1` | 使用哪个 X display；`--gpu` 默认 `:0` |
 | `--xauth 文件` | 自动探测 | `--gpu` 模式下 x11vnc 使用的 Xauthority（startx 常在 `/tmp/serverauth.*`） |
 | **`--gpu`** | 关 | **GPU 物理桌面：接管 startx 起的 `:0`，适合显示器/DP 诱骗器** |
@@ -145,6 +144,9 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 | `--split` | 关 | 拆分模式：Xvnc 常驻、会话独立重启（会话崩了连接不断） |
 | `--single` | — | 显式回退到单进程虚拟屏模式 |
 | `--with-desktop` | 关 | 没装 XFCE 时顺手装上 |
+
+密码**不写入** `deploy.conf`、也**不预填**进入口 URL：注册完点图标进桌面时，由 noVNC
+自己弹框问一次（`--autologin` 已废弃）。入口可能公网可达，密码不该进浏览器历史和代理日志。
 
 模式会记在 `deploy.conf` 的 `MODE=` 里：**之后不带参数重跑 `install` 会沿用上次的模式**，不会因为改密码把常驻桌面重建掉。
 

@@ -8,8 +8,8 @@
  *
  * 它只做三件事：
  *   1. 把 noVNC 完整代理出去（含 WebSocket，noVNC 的画面就走这条）；
- *   2. 目标机器上跑过 fnwebdesk-deploy.sh 时，把 /etc/fnwebdesk/deploy.conf
- *      里的密码用来做「点图标直进桌面」；
+ *   2. 目标机器上跑过 fnwebdesk-deploy.sh 时，从 /etc/fnwebdesk/deploy.conf
+ *      读端口与单元名；**不读密码** —— 入口不再替用户预填（公网可达时密码不能进 URL）；
  *   3. 后端没起来时给一张能照着修的页面，而不是只报 502。
  *
  * 零外部依赖，仅用 Node 内置模块。
@@ -22,7 +22,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const APP_NAME = process.env.TRIM_APPNAME || 'fnwebdesk';
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const WWW_DIR = path.join(__dirname, '..', 'www');
 const LISTEN_PORT = Number(process.env.PORT || process.env.TRIM_SERVICE_PORT || 6081);
 const DEPLOY_CONF = process.env.FNWEBDESK_DEPLOY_CONF || '/etc/fnwebdesk/deploy.conf';
@@ -105,8 +105,6 @@ function deployInfo() {
     locale: d.LOCALE || '',
     mode: d.MODE || '',
     xauth: d.XAUTH || '',
-    autologin: d.AUTOLOGIN || '',
-    password: d.VNC_PASSWORD || '',
     deployedAt: d.DEPLOYED_AT || '',
     unitVnc: d.UNIT_VNC || 'fnwebdesk-vnc.service',
     unitWeb: d.UNIT_WEB || 'fnwebdesk-web.service',
@@ -320,36 +318,7 @@ function proxyUpgrade(req, socket, head, t, upstreamPath) {
   up.setTimeout(0);
 }
 
-// ───────────────────────────── 入口页 / 状态页 ─────────────────────────────
-function launcherPage(t, d) {
-  const target = `/vnc.html?resize=remote&reconnect=1&reconnect_delay=5000`
-    + `&autoconnect=1&password=${encodeURIComponent(d.password)}`;
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>正在进入桌面…</title>
-<style>
-html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;
-font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px}
-.ring{width:36px;height:36px;border-radius:50%;border:3px solid rgba(148,163,184,.22);
-border-top-color:#38bdf8;animation:spin .9s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.tip{font-size:15px;color:#94a3b8;letter-spacing:.4px}
-a{color:#38bdf8;text-decoration:none;font-size:14px}
-a:hover{text-decoration:underline}
-</style><noscript><meta http-equiv="refresh" content="0; url=/vnc.html"></noscript>
-</head><body><div class="wrap">
-<div class="ring"></div><div class="tip">正在进入桌面…</div>
-<a id="m" href="/vnc.html">没有自动跳转？点这里</a>
-</div>
-<script>
-var url = ${JSON.stringify(target)};
-document.getElementById('m').href = url;
-window.location.replace(url);
-</script>
-</body></html>`;
-}
-
+// ───────────────────────────── 状态页 ─────────────────────────────
 function statusPage(state) {
   const row = (k, v) => `<tr><td>${escapeHtml(k)}</td><td>${v}</td></tr>`;
   const badge = (ok, on, off) => ok
@@ -375,7 +344,7 @@ function statusPage(state) {
           : '-')}
        ${row('服务状态', `vnc: ${badge(state.unitVnc === 'active', state.unitVnc, state.unitVnc || 'unknown')}　` +
           `web: ${badge(state.unitWeb === 'active', state.unitWeb, state.unitWeb || 'unknown')}`)}
-       ${row('一键进入', state.autologin ? '已开启（入口页带密码跳转）' : '未开启（进 noVNC 连接面板手填密码）')}
+       ${row('密码', '不预填：进 noVNC 连接面板手动输入（忘记可在服务器上 cat passwd.plain）')}
        ${row('版本', `v${escapeHtml(state.version)}　端口 <code>${state.listenPort}</code>`)}
      </table>
      ${state.up ? '' : fixHint(state.deploy.unitVnc)}
@@ -430,7 +399,6 @@ async function handleUi(req, res, sub) {
       up: p.ok,
       latency: p.ms,
       error: p.error,
-      autologin: !!d.password && d.autologin !== 'off',
       deploy: {
         deployed: d.deployed, webPort: d.webPort, vncPort: d.vncPort, bind: d.bind,
         resolution: d.resolution, user: d.user, locale: d.locale,
@@ -474,7 +442,6 @@ async function handleRequest(req, res) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(statusPage({
       version: VERSION, listenPort: LISTEN_PORT, target: `${t.host}:${t.port}`, up: p.ok,
-      autologin: !!d.password && d.autologin !== 'off',
       deploy: d, unitVnc: uv, unitWeb: uw,
     }));
     return;
@@ -483,20 +450,17 @@ async function handleRequest(req, res) {
   if (sub.startsWith('/_/')) { handleUi(req, res, sub.slice(2)); return; }
 
   const t = getTarget();
-  const d = deployInfo();
-
-  // 根路径永远由我们接管：
-  //   有密码 + 一键进入 → 跳转页；否则 → 302 到 noVNC 客户端。
+  // 根路径永远由我们接管：统一 302 到 noVNC 客户端，由它自己弹密码框。
+  // 不再把 VNC 密码拼进 URL —— 入口可能公网可达，密码不能进浏览器历史/日志。
   // 绝不能直接透传给后端 —— Debian 的 novnc 包里没有 index.html，
   // 透传的结果是浏览器看到 websockify 的目录列表（Directory listing for /）。
   if (sub === '/' || sub === '/index.html') {
-    if (d.password && d.autologin !== 'off') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(launcherPage(t, d));
-      return;
-    }
     const q = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?')) : '';
-    res.writeHead(302, { Location: '/vnc.html' + q, 'Cache-Control': 'no-store' });
+    res.writeHead(302, {
+      Location: '/vnc.html?resize=remote&reconnect=1&reconnect_delay=5000&autoconnect=1'
+        + (q ? '&' + q.slice(1) : ''),
+      'Cache-Control': 'no-store',
+    });
     res.end();
     return;
   }
@@ -553,7 +517,7 @@ function onListening() {
   const a = server.address();
   const fam = a && a.family === 'IPv6' ? 'IPv6/IPv4 双栈' : '仅 IPv4';
   log('info', `fnwebdesk v${VERSION} 监听 ${LISTEN_HOST}:${LISTEN_PORT}（${fam}）`);
-  log('info', `目标 ${t.host}:${t.port}｜部署信息 ${d.deployed ? '已读取' : '未找到'}｜一键进入 ${d.password && d.autologin !== 'off' ? '开' : '关'}`);
+  log('info', `目标 ${t.host}:${t.port}｜部署信息 ${d.deployed ? '已读取' : '未找到'}｜密码不预填`);
 }
 
 server.listen(LISTEN_PORT, LISTEN_HOST, onListening);

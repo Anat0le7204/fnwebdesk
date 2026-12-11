@@ -31,7 +31,7 @@
 #   --bind 127.0.0.1         网页监听地址；0.0.0.0 = 局域网直连（默认只给本机 + FPK）
 #   --user root              桌面以哪个系统用户运行（默认 root，权限最大）
 #   --password xxx           指定 VNC 密码（默认沿用上次 / 随机生成 8 位）
-#   --autologin on|off       是否把密码写进 deploy.conf，供 fnwebdesk.fpk 一键进入
+#   --autologin on|off       [已废弃] 入口不再预填密码；传了也忽略，仅保留旧命令行兼容
 #   --display :1             使用哪个 X display（--gpu 默认 :0）
 #   --xauth 文件             --gpu 模式读取哪个 Xauthority（默认从 Xorg/startx 自动探测）
 #   --with-desktop           没装 XFCE 时顺手装上（默认只检查，不擅自装桌面）
@@ -80,7 +80,7 @@ WEB_BIND="127.0.0.1"
 DESKTOP_USER="root"
 USER_FLAG=""          # 命令行是否显式指定了 --user
 VNC_PASSWORD=""
-AUTOLOGIN="on"
+AUTOLOGIN=""          # 已废弃：仅记录旧命令行是否传了 --autologin，不再影响任何行为
 DISPLAY_NUM=":1"
 DISPLAY_FLAG=""       # 命令行是否显式指定了 --display
 XAUTH_OPT=""          # --gpu 模式下显式指定的 Xauthority
@@ -118,7 +118,7 @@ while [ $# -gt 0 ]; do
         --bind)           WEB_BIND="${2:-}"; shift 2 ;;
         --user)           DESKTOP_USER="${2:-}"; USER_FLAG="yes"; shift 2 ;;
         --password)       VNC_PASSWORD="${2:-}"; shift 2 ;;
-        --autologin)      AUTOLOGIN="${2:-}"; shift 2 ;;
+        --autologin)      AUTOLOGIN="${2:-}"; warn "--autologin 已废弃：入口不再预填密码，公网暴露时更安全"; shift 2 ;;
         --display)        DISPLAY_NUM="${2:-}"; DISPLAY_FLAG="yes"; shift 2 ;;
         --xauth)          XAUTH_OPT="${2:-}"; shift 2 ;;
         --show-password)  SHOW_PASSWORD="yes"; shift ;;
@@ -150,7 +150,7 @@ esac
 case "${VNC_PORT}" in ''|*[!0-9]*) die "--vnc-port 必须是数字" ;; esac
 case "${WEB_PORT}" in ''|*[!0-9]*) die "--web-port 必须是数字" ;; esac
 case "${DISPLAY_NUM}" in :[0-9]*) ;; *) die "--display 应形如 :1" ;; esac
-case "${AUTOLOGIN}" in on|off) ;; *) die "--autologin 只能是 on 或 off" ;; esac
+case "${AUTOLOGIN}" in ""|on|off) ;; *) die "--autologin 只能是 on 或 off" ;; esac
 case "${DIAG_HOURS}" in ''|*[!0-9]*) DIAG_HOURS=2 ;; esac
 case "${WEB_BIND}" in
     127.0.0.1|0.0.0.0) ;;
@@ -935,12 +935,10 @@ write_conf() {
         [ "${MODE}" = "gpu" ] && echo "XAUTH=${X11VNC_AUTH}"
         [ "${MODE}" = "gpu" ] && echo "GPU_AUTOSTART=${GPU_AUTOSTART}"
         [ "${MODE}" = "gpu" ] && [ "${GPU_AUTOSTART}" = "yes" ] && echo "UNIT_XORG=${UNIT_XORG}"
-        echo "AUTOLOGIN=${AUTOLOGIN}"
-        [ "${AUTOLOGIN}" = "on" ] && echo "VNC_PASSWORD=${VNC_PASSWORD}"
         echo "UNIT_VNC=$(active_vnc_unit "${MODE}")"
         echo "UNIT_WEB=${UNIT_WEB}"
     } > "${CONF_FILE}"
-    # 含密码时 0644：同机的 fnwebdesk.fpk 要读它做「一键进入」
+    # 这里只剩端口/单元名（不含密码），0644 让同机的 fnwebdesk.fpk 能读
     chmod 644 "${CONF_FILE}"
 }
 
@@ -1273,6 +1271,11 @@ do_status() {
     if [ -r "${CONF_FILE}" ]; then
         if [ "${SHOW_PASSWORD}" = "yes" ]; then
             sed 's/^/  /' "${CONF_FILE}"
+            if [ -r "${PASS_PLAIN}" ]; then
+                echo "  VNC 密码（来自 passwd.plain）：$(head -n 1 "${PASS_PLAIN}")"
+            else
+                echo "  （没有 ${PASS_PLAIN}，可用 passwd 新密码 重设）"
+            fi
         else
             grep -v '^VNC_PASSWORD=' "${CONF_FILE}" | sed 's/^/  /'
             grep -q '^VNC_PASSWORD=' "${CONF_FILE}" && echo "  VNC_PASSWORD=＊＊＊＊＊＊（status --show-password 查看）"
@@ -1436,9 +1439,8 @@ do_passwd() {
     DESKTOP_USER="$(read_conf_value DESKTOP_USER)"; DESKTOP_USER="${DESKTOP_USER:-root}"
     resolve_user
     write_password "${VNC_PASSWORD}"
-    AUTOLOGIN="$(read_conf_value AUTOLOGIN)"; AUTOLOGIN="${AUTOLOGIN:-on}"
-    sed -i '/^VNC_PASSWORD=/d' "${CONF_FILE}"
-    if [ "${AUTOLOGIN}" = "on" ]; then echo "VNC_PASSWORD=${VNC_PASSWORD}" >> "${CONF_FILE}"; fi
+    # 顺手清掉老版本写进 deploy.conf 的明文密码（1.2.2 起不再保存）
+    sed -i '/^VNC_PASSWORD=/d;/^AUTOLOGIN=/d' "${CONF_FILE}"
     chmod 644 "${CONF_FILE}"
     # Xvnc 会在每次连接时重读密码文件；x11vnc 保险起见重启一次（只断一下 WS）
     if [ "$(read_conf_value MODE 2>/dev/null || true)" = "gpu" ]; then

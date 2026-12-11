@@ -109,7 +109,6 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
 | `--web-port 6080` | `6080` | noVNC port (the FPK proxies to it) |
 | `--bind 127.0.0.1` | `127.0.0.1` | `0.0.0.0` exposes noVNC to the LAN (not recommended) |
 | `--password xxx` | kept / random | VNC password (`A-Za-z0-9_.!@-`) |
-| `--autologin on\|off` | `on` | Store the password in `deploy.conf` for one-click entry |
 | `--display :1` | `:1` (`:0` with `--gpu`) | X display to use |
 | `--xauth file` | auto-detect | Xauthority for x11vnc (`startx` often uses `/tmp/serverauth.*`) |
 | **`--gpu`** | off | **Attach to the existing GPU/Xorg `:0` (monitor or DP dummy plug); uses `X0tigervnc` when available so the desktop can resize with the browser** |
@@ -118,6 +117,8 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
 | `--split` | off | Split mode: Xvnc stays up, the session restarts independently |
 | `--single` | — | Explicitly go back to single-process virtual-screen mode |
 | `--with-desktop` | off | Install XFCE if missing |
+
+The VNC password is **neither stored in `deploy.conf` nor pre-filled into the entry URL** — noVNC asks for it once when you open the desktop (`--autologin` is deprecated). The entry may be publicly reachable, so the password must not end up in browser history or proxy logs.
 
 The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` without flags
 (for example, to change the password) will **not** rebuild your desktop.

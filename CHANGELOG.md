@@ -2,6 +2,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.2.2] - 2026-12-11
+
+### Security
+
+- 入口不再把 VNC 密码拼进 URL：`/` 统一 302 到 noVNC，由它自己弹密码框。
+  入口可能公网可达，密码不应进浏览器历史、反向代理日志与分享链接。
+- `deploy.conf` 不再写入 `VNC_PASSWORD`。此前该文件是 0644，等于同机任何用户都能读到密码。
+  `passwd.plain`（0600）仍是唯一明文存放点，`status --show-password` 改为从它取。
+  `--autologin` 废弃：传了会告警并忽略。
+
+### Removed
+
+- 移除依赖密码的入口跳转页（`launcherPage`）。
+
 ## [1.2.1] - 2026-12-11
 
 ### Added

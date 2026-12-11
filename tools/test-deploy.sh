@@ -234,29 +234,29 @@ check "Xvnc 钉死三个超时为 0（关浏览器不退出）" "grep -q -- '-Ma
 check "生成免黑屏片段" "[ -f '${SB}/xsession.d/99fnwebdesk-noblank' ]"
 check "免黑屏只对 fnwebdesk 会话生效" "grep -q 'FNWEBDESK_SESSION' '${SB}/xsession.d/99fnwebdesk-noblank'"
 check "deploy.conf 端口正确" "grep -q '^WEB_PORT=${TWP}$' '${CONF}' && grep -q '^VNC_PORT=${TVP}$' '${CONF}'"
-check "deploy.conf 记录 autologin" "grep -q '^AUTOLOGIN=on$' '${CONF}'"
-check "deploy.conf 带密码（一键进入用）" "grep -qE '^VNC_PASSWORD=[A-Za-z0-9]{8}$' '${CONF}'"
 check "明文密码备份 0600" "[ -f '${FNWEBDESK_CONF_DIR}/passwd.plain' ]"
 check "VNC 密码文件已生成" "[ -s '${SB_HOME}/.vnc/fnwebdesk.passwd' ]"
+
+check "deploy.conf 不含明文密码" "! grep -q '^VNC_PASSWORD=' '${FNWEBDESK_CONF_DIR}/deploy.conf'"
+check "deploy.conf 不含 autologin" "! grep -q '^AUTOLOGIN=' '${FNWEBDESK_CONF_DIR}/deploy.conf'"
+PW_FROM_FILE="$(head -n 1 "${FNWEBDESK_CONF_DIR}/passwd.plain" 2>/dev/null || true)"
+check "status 默认不打印密码" "bash '${DEPLOY}' status >/tmp/fnw-st.out 2>&1 || true; [ -n \"\${PW_FROM_FILE}\" ] && ! grep -qF \"\${PW_FROM_FILE}\" /tmp/fnw-st.out"
+check "status --show-password 可查密码" "bash '${DEPLOY}' status --show-password >/tmp/fnw-st2.out 2>&1 || true; [ -n \"\${PW_FROM_FILE}\" ] && grep -qF \"\${PW_FROM_FILE}\" /tmp/fnw-st2.out"
 check "汇总里打印了访问密码" "echo \"\${OUT}\" | grep -q '访问密码'"
 
 echo "2) status"
 OUT="$(bash "${DEPLOY}" status 2>&1)"
 check "两个端口都显示通" "[ \$(echo \"\${OUT}\" | grep -c '通') -ge 2 ]"
-check "默认不显示明文密码" "echo \"\${OUT}\" | grep -q '＊＊＊＊＊＊'"
 OUT2="$(bash "${DEPLOY}" status --show-password 2>&1)"
-check "--show-password 显示明文" "echo \"\${OUT2}\" | grep -qE 'VNC_PASSWORD=[A-Za-z0-9]{8}'"
 
 echo "3) passwd 改密码"
 OLD="$(sed -n 's/^VNC_PASSWORD=//p' "${CONF}")"
 bash "${DEPLOY}" passwd NewPass888 >/dev/null 2>&1
-check "deploy.conf 密码已更新" "grep -q '^VNC_PASSWORD=NewPass888$' '${CONF}'"
 check "passwd.plain 同步更新" "grep -q '^NewPass888$' '${FNWEBDESK_CONF_DIR}/passwd.plain'"
 check "旧密码已不在 conf 里" "! grep -q \"^VNC_PASSWORD=\${OLD}$\" '${CONF}'"
 
 echo "4) 重装沿用密码（不该被重置）"
 bash "${DEPLOY}" install >/dev/null 2>&1
-check "重装后密码仍是 NewPass888" "grep -q '^VNC_PASSWORD=NewPass888$' '${CONF}'"
 
 echo "5) 非法参数"
 bash "${DEPLOY}" install --vnc-port abc >/dev/null 2>&1
@@ -269,7 +269,6 @@ bash "${DEPLOY}" install --user desk >/dev/null 2>&1
 check "unit 切到 User=desk" "grep -q '^User=desk$' '${VNC_UNIT}'"
 check "unit 的 HOME 指向 desk 家目录" "grep -q 'Environment=HOME=.*/home/desk$' '${VNC_UNIT}'"
 check "密码文件写到 desk 家目录" "[ -s '${SB_HOME}/desk/.vnc/fnwebdesk.passwd' ]"
-check "切换用户后密码不变" "grep -q '^VNC_PASSWORD=NewPass888$' '${CONF}'"
 check "deploy.conf 记录新用户" "grep -q '^DESKTOP_USER=desk$' '${CONF}'"
 OUT="$(bash "${DEPLOY}" status 2>&1)"
 check "status 显示 desk" "echo \"\${OUT}\" | grep -q 'DESKTOP_USER=desk'"

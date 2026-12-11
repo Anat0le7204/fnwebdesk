@@ -8,7 +8,7 @@
 | 交付物 | 作用 | 跑在哪 | 权限 |
 |---|---|---|---|
 | `deploy/fnwebdesk-deploy.sh` | 起一个虚拟屏 + XFCE + TigerVNC + noVNC，注册成 systemd 服务 | 宿主机 | **root** |
-| `dist/fnwebdesk.fpk` | 把上面那个 noVNC 端口映射成应用中心里的入口（含 WebSocket 转发、状态页、一键进入） | 应用中心 | 普通应用用户 |
+| `dist/fnwebdesk.fpk` | 把上面那个 noVNC 端口映射成应用中心里的入口（含 WebSocket 转发、状态页；密码由 noVNC 连接面板输入） | 应用中心 | 普通应用用户 |
 
 ```
 浏览器 ──HTTP/WS──▶ dist/fnwebdesk.fpk :6081 ──▶ 127.0.0.1:6080 (websockify + noVNC)
@@ -49,7 +49,7 @@ bash deploy/fnwebdesk-deploy.sh install
 bash deploy/fnwebdesk-deploy.sh install --resolution 2560x1440
 bash deploy/fnwebdesk-deploy.sh install --bind 0.0.0.0          # 允许局域网直连 6080
 bash deploy/fnwebdesk-deploy.sh install --user nasadmin          # 桌面以自己的账号跑（共享它的家目录）
-bash deploy/fnwebdesk-deploy.sh install --autologin off          # 不把密码写给 FPK（每次手输）
+bash deploy/fnwebdesk-deploy.sh install --password Abc12345      # 改 VNC 密码（入口不预填，进桌面手输）
 bash deploy/fnwebdesk-deploy.sh install --with-desktop           # 没装 XFCE 时顺手装
 bash deploy/fnwebdesk-deploy.sh install --gpu --display :0       # GPU 物理桌面（startx 已拉起 :0）
 bash deploy/fnwebdesk-deploy.sh status --show-password
@@ -67,7 +67,7 @@ bash deploy/fnwebdesk-deploy.sh uninstall --purge
 | `--bind` | `127.0.0.1` | 网页监听地址；`0.0.0.0` 才能局域网直连 |
 | `--user` | `root` | 桌面以哪个系统用户跑；不写时沿用上次部署的用户 |
 | `--password` | 沿用上次 / 随机 8 位 | VNC 协议只认前 8 位 |
-| `--autologin` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
+| `--autologin` | — | **已废弃**：入口不再预填密码，传了会告警并忽略 |
 | `--display` | `:1`（`--gpu` 为 `:0`） | X display 号，和 XRDP 用的不冲突 |
 | `--xauth` | 自动探测 | `--gpu` 模式使用的 Xauthority；startx 常在 `/tmp/serverauth.*` |
 | `--gpu` | 关 | GPU 物理桌面：接管已存在的 Xorg `:0`，支持 DP 诱骗器 |
@@ -392,9 +392,9 @@ rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 
 - **反向代理**：`/` 及所有路径 → `127.0.0.1:6080`，**包含 WebSocket**（noVNC 的画面
   走 `/websockify`，握手和双向数据都透传）。
-- **一键进入**：读到 `deploy.conf` 里的密码时，`/` 返回一个跳转页，直接带密码进
-  `vnc.html?autoconnect=1&resize=remote`；设 `--autologin off` 就退回 noVNC 自己的
-  连接面板。
+- **不预填密码**：`/` 统一 302 到 `vnc.html?autoconnect=1&resize=remote`，密码由 noVNC
+  自己弹框问。密码不进 URL（不会落进浏览器历史、代理日志、分享链接），
+  `deploy.conf` 里也不再保存。
 - **状态页 `/_/`**：目标地址、systemd 两个单元的状态、分辨率、部署时间、延迟；
   桌面没起来时给出能照着敲的修复命令。
 
@@ -427,7 +427,7 @@ fnwebdesk/
 ├── manifest                     # appname / 端口 6081 / 入口 / 依赖 nodejs_v26
 ├── ICON.PNG / ICON_256.PNG
 ├── app/
-│   ├── server/server.js         # 反代（HTTP + WebSocket + 状态页 + 一键进入）
+│   ├── server/server.js         # 反代（HTTP + WebSocket + 状态页）
 │   ├── lib/libatomic.so.1       # Node 26 缺这个库，随包带一份
 │   └── ui/config                # 桌面入口：http / 6081 / 根路径
 ├── cmd/                         # 9 个生命周期脚本
@@ -570,11 +570,10 @@ apt-get update && apt-get install -y novnc websockify tigervnc-standalone-server
 - 部署脚本：顺手在 `/usr/share/novnc/index.html` 补一个跳转页（带标记，卸载时只删它
   自己创建的那个），所以 `--bind 0.0.0.0` 直连 6080 也不会看到目录。
 
-**Q：明明部署时开了 autologin，点开却不是「一键进入」？**
-1.0.0 的脚本把 `/etc/fnwebdesk` 建成了 0700，而 FPK 以普通应用用户运行，读不到
-`deploy.conf`（读不到就只能回落到默认 6080、也没有密码）。现在目录固定 0755，
-`deploy.conf` 0644，明文密码靠 `passwd.plain` 的 0600 保护。老部署执行一次
-`chmod 755 /etc/fnwebdesk` 或重跑 `install` 即可。
+**Q：点开桌面要先输密码，能免掉吗？**
+不能，1.2.2 起刻意取消。入口 `/` 只是 302 到 noVNC，密码由 noVNC 自己问：这样密码
+不会出现在 URL、浏览器历史和反向代理日志里——入口公网可达时这点很重要。
+忘了密码：`status --show-password`，或直接看 `/etc/fnwebdesk/passwd.plain`（0600）。
 
 **Q：`status` 显示端口通，但浏览器打不开？**
 说明后端 ok、问题在入口。检查 FPK 是否在运行（应用中心里的状态），再打开
@@ -593,9 +592,9 @@ journalctl -u fnwebdesk-vnc -n 50 --no-pager
 VNC 的 `VncAuth` 协议就是 8 位，设更长也只有前 8 位参与校验。别把 VNC 端口暴露到
 公网；外网走 FPK 入口或 FN Connect。
 
-**Q：一键进入把密码写文件了，安全吗？**
-`/etc/fnwebdesk/deploy.conf` 是 0644（同机进程可读），换来的是「点图标即进桌面」。
-介意就用 `--autologin off`：文件里不再写密码，入口页退回 noVNC 连接面板。
+**Q：密码会被写进文件吗？**
+`deploy.conf` 里不再有密码（1.2.2 起），它是 0644、同机进程都可读，所以不能放密码。
+唯一的明文存放点是 `passwd.plain`（0600，只有 root 和桌面用户能读），用于你自己查。
 
 **Q：卸载顺序？**
 先卸 FPK（应用中心），再 `bash deploy/fnwebdesk-deploy.sh uninstall --purge`。

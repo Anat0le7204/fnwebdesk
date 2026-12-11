@@ -130,7 +130,7 @@ function startProxy(env) {
 
   console.log('1) HTTP 转发');
   let r = await get(PROXY_PORT, '/');
-  check(r.status === 302 && r.headers.location === '/vnc.html', 'GET / 直接跳 noVNC（不透传目录页）');
+check(r.status === 302 && (r.headers.location || '').startsWith('/vnc.html?'), 'GET / 直接 302 到 noVNC（不透传目录页）');
   r = await get(PROXY_PORT, '/vnc.html');
   check(r.status === 200 && r.body === 'NOVNC-PAGE', 'GET /vnc.html 透传');
   r = await get(PROXY_PORT, '/app/ui.js');
@@ -147,7 +147,7 @@ function startProxy(env) {
   check(st.target === '127.0.0.1:16080', '状态里目标地址正确：' + st.target);
   check(st.up === true, '状态里显示后端可达');
   check(st.deploy && st.deploy.deployed === true, '读到了 deploy.conf');
-  check(st.autologin === false, 'deploy.conf 没有密码时不启用一键进入');
+check(st.autologin === undefined, 'API 不再暴露 autologin 字段（密码不预填）');
   r = await get(PROXY_PORT, '/_');
   check(r.status === 302, '/_ 跳转到 /_/');
 
@@ -193,18 +193,18 @@ function startProxy(env) {
   console.log('4) 一键进入（deploy.conf 里有密码时）');
   fs.writeFileSync(deployConf, 'WEB_PORT=16080\nVNC_PORT=5901\nAUTOLOGIN=on\nVNC_PASSWORD=' + PASSWORD + '\n');
   r = await get(PROXY_PORT, '/');
-  check(r.status === 200 && r.body.includes('autoconnect=1'), '根路径返回跳转页');
-  check(r.body.includes('password=' + PASSWORD), '跳转页带上了 noVNC 密码');
-  check(r.body.includes('reconnect_delay=5000'), '重连间隔放宽到 5 秒（避免把黑名单打深）');
+check(!r.body.includes('正在进入桌面'), '根路径不再返回跳转页，直接 302');
+check(!(r.headers.location || '').includes('password'), '重定向 URL 不带密码');
+check((r.headers.location || '').includes('reconnect_delay=5000'), '重连间隔仍是 5 秒');
   r = await get(PROXY_PORT, '/_/api/state');
   st = JSON.parse(r.body);
-  check(st.autologin === true, '状态里一键进入=开');
+check(!r.body.includes('一键进入'), '状态页不再显示一键进入');
 
   console.log('5) 根路径永远不暴露目录列表');
   fs.writeFileSync(deployConf, 'WEB_PORT=16080\nVNC_PORT=5901\nAUTOLOGIN=off\nVNC_PASSWORD=' + PASSWORD + '\n');
   r = await get(PROXY_PORT, '/');
   check(r.status === 302, 'AUTOLOGIN=off 时 / 返回 302（不是后端的目录页）');
-  check(r.headers.location === '/vnc.html', '重定向到 /vnc.html：' + r.headers.location);
+check((r.headers.location || '').startsWith('/vnc.html?resize=remote'), '重定向到带参数的 /vnc.html：' + r.headers.location);
   check(r.body !== 'BACKEND-INDEX', '没有再透传后端根路径');
 
   console.log('5.1) 没有 deploy.conf（FPK 先装、还没部署脚本）时同样不裸奔');
@@ -214,11 +214,11 @@ function startProxy(env) {
   proxy = noConf;
   await waitPort(PROXY_PORT, 40);
   r = await get(PROXY_PORT, '/');
-  check(r.status === 302 && r.headers.location === '/vnc.html', '无部署信息也跳 /vnc.html');
+check(r.status === 302 && (r.headers.location || '').startsWith('/vnc.html?'), '无部署信息也 302 到 /vnc.html');
   r = await get(PROXY_PORT, '/_/api/state');
   st = JSON.parse(r.body);
   check(st.deploy.deployed === false, '状态里如实显示未部署');
-  check(st.autologin === false, '无密码时不开一键进入');
+check(!(r.headers.location || '').includes('password'), '无密码时也不预填');
 
   console.log('6) 后端挂掉时给引导页');
   proxy.kill('SIGTERM');

@@ -1,5 +1,5 @@
 appname        = fnwebdesk
-version        = 1.2.1
+version        = 1.2.2
 display_name   = 网页桌面
 desc           = <p>给「用 root 脚本在宿主机上部署了 XFCE + VNC」的用户准备的<b>专职入口</b>：把本机的 noVNC 端口映射成应用中心里的一个应用，点图标就能开桌面。</p><ul><li>不装 Docker、不跑桌面容器 —— 桌面是宿主机上那套 XFCE，由 <code>fnwebdesk-deploy.sh</code> 启动</li><li>支持虚拟屏 Xvnc，也支持 <code>--gpu</code> 用 x11vnc 接管 startx 的物理 Xorg（DP 显示器或诱骗器）</li><li>反代 <code>127.0.0.1:6080</code> 的 noVNC，含 <b>WebSocket</b>（画面走的就是这条），根路径挂载，noVNC 无需改路径</li><li>读到部署脚本写的 <code>/etc/fnwebdesk/deploy.conf</code> 时自动「点图标直进桌面」</li><li>桌面没起来时给出能照着修的页面，而不是干巴巴的 502</li><li><code>/_/</code> 是状态页：目标地址、systemd 单元、模式、分辨率、部署时间一目了然</li></ul><p><b>前提：</b>先在 NAS 上用 root 跑过 <code>fnwebdesk-deploy.sh install</code>。本应用只做入口和转发，启停桌面请用 <code>systemctl</code> / 部署脚本。</p>
 source         = thirdparty
@@ -21,4 +21,4 @@ desktop_applaunchname = fnwebdesk.main
 
 install_dep_apps = nodejs_v26
 
-changelog      = 1.2.1：FPK 入口支持 IPv4/IPv6 双栈。1.2.0：新增 GPU 物理桌面模式 --gpu（x11vnc 接管 startx 的 Xorg :0，支持 DP 诱骗器）、Xauthority 自动探测、cleanup 残留清理、模式与用户记忆、status/diagnose GPU 段。1.1.0：拆分模式、diagnose、WS 日志、免锁屏、安装自检
+changelog      = 1.2.2：入口不再预填 VNC 密码。1.2.1：FPK 入口支持 IPv4/IPv6 双栈。1.2.0：新增 GPU 物理桌面模式 --gpu（x11vnc 接管 startx 的 Xorg :0，支持 DP 诱骗器）、Xauthority 自动探测、cleanup 残留清理、模式与用户记忆、status/diagnose GPU 段。1.1.0：拆分模式、diagnose、WS 日志、免锁屏、安装自检
