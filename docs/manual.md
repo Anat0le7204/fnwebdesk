@@ -376,6 +376,12 @@ rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 `systemctl daemon-reload && systemctl restart fnwebdesk-x11vnc`。下次重跑 `install --gpu`
 会覆盖这个手工改动，需要长期使用请把参数反馈到脚本里。
 
+**已知限制：剪贴板**。GPU 模式的 VNC 后端 `X0tigervnc`（TigerVNC 1.12 的 x0vncserver）
+不实现 VNC 剪贴板（cut text），浏览器与远端之间不能复制粘贴。TigerVNC 官方的剪贴板桥
+`vncconfig` 也帮不上忙：它依赖 X 服务器上的 VNC 扩展，而该扩展只有 TigerVNC 自己的 `Xvnc`
+提供；GPU 模式接管的是真实 Xorg，没有这个扩展。若剪贴板是硬需求，只能把后端换回 `x11vnc`
+（自带 X 选区 ↔ VNC 剪贴板双向同步），代价是失去客户端驱动的分辨率自适应。
+
 ---
 
 ## 3. 端口映射 FPK

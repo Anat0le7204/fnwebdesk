@@ -162,6 +162,10 @@ startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
 - **分辨率自适应**：noVNC 入口带 `resize=remote`，会把浏览器窗口尺寸作为 `SetDesktopSize`
   发给服务端。`x11vnc` 对这个请求是静默忽略的，`X0tigervnc` 会用 XRandR 真的改分辨率——
   所以装了 `tigervnc-scraping-server` 时会自动优先用它，没装则保持原行为。
+- **不支持剪贴板（这是取舍，不是 bug）**：GPU 后端 `X0tigervnc`（TigerVNC 1.12 的 x0vncserver）
+  不实现 VNC 剪贴板（cut text），所以浏览器与远端之间**无法复制粘贴**。官方的 `vncconfig` 也救不了：
+  它依赖 X 服务器上的 VNC 扩展，而该扩展只有 TigerVNC 自己的 `Xvnc` 才提供，GPU 模式接管的是真实 Xorg。
+  需要剪贴板只能把后端换回 `x11vnc`（自带双向同步），代价是失去真正的 `SetDesktopSize`。
 - **不会动你的 Xorg**：脚本只管理 `fnwebdesk-x11vnc.service`，`install --gpu` 不会停止/重启
   `startx` 或 `Xorg`。
 - **开机自启（可选）**：加 `--gpu-autostart` 会额外生成 `fnwebdesk-xorg.service`，由 systemd 在
