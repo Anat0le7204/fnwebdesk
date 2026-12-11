@@ -14,6 +14,15 @@ ROOT="$(pwd)"
 DEPLOY="${ROOT}/deploy/fnwebdesk-deploy.sh"
 SB="${ROOT}/.sandbox"
 BIN="${SB}/bin"
+# 用非默认端口，避免和本机正在运行的 fnwebdesk 真实部署（5901/6080）抢端口
+TVP=15901
+TWP=16080
+export FNWEBDESK_VNC_PORT="${TVP}"
+export FNWEBDESK_WEB_PORT="${TWP}"
+export SB_VNC_PORT="${TVP}"
+export SB_WEB_PORT="${TWP}"
+# 沙箱里没有真实 Xorg：跳过 GPU 模式的物理 X 预检（只验证 unit 生成逻辑）
+export FNWEBDESK_SKIP_X_CHECK=1
 
 rm -rf "${SB}"
 mkdir -p "${BIN}" "${SB}/home" "${SB}/home/desk" "${SB}/units" "${SB}/novnc" "${SB}/run" "${SB}/xsession.d"
@@ -95,6 +104,12 @@ cat > "${BIN}/Xtigervnc" <<'EOF'
 exit 0
 EOF
 
+cat > "${BIN}/x11vnc" <<'EOF'
+#!/bin/sh
+# 模拟 x11vnc：安装脚本只检查可执行位并写进 unit
+exit 0
+EOF
+
 cat > "${BIN}/websockify" <<'EOF'
 #!/bin/sh
 # 模拟 websockify 0.10：--help 里能查到 --heartbeat
@@ -127,8 +142,8 @@ case "$1" in
         shift
         for u in "$@"; do
             case "${u}" in
-                *vnc*) stop_one "${u}"; start_one "${u}" 5901 ;;
-                *web*) stop_one "${u}"; start_one "${u}" 6080 ;;
+                *vnc*) stop_one "${u}"; start_one "${u}" "${SB_VNC_PORT}" ;;
+                *web*) stop_one "${u}"; start_one "${u}" "${SB_WEB_PORT}" ;;
             esac
         done
         sleep 0.4
@@ -137,8 +152,8 @@ case "$1" in
         shift
         for u in "$@"; do
             case "${u}" in
-                *vnc*) start_one "${u}" 5901 ;;
-                *web*) start_one "${u}" 6080 ;;
+                *vnc*) start_one "${u}" "${SB_VNC_PORT}" ;;
+                *web*) start_one "${u}" "${SB_WEB_PORT}" ;;
             esac
         done
         sleep 0.4
@@ -175,10 +190,14 @@ export PATH="${BIN}:${PATH}"
 export FNWEBDESK_CONF_DIR="${SB}/etc/fnwebdesk"
 export FNWEBDESK_UNIT_DIR="${SB}/units"
 export FNWEBDESK_XVNC="${BIN}/Xtigervnc"
+export FNWEBDESK_X11VNC="${BIN}/x11vnc"
 export FNWEBDESK_WEBSOCKIFY="${BIN}/websockify"
 export FNWEBDESK_XINIT="${BIN}/xinit"
 export FNWEBDESK_NOVNC_DIR="${SB}/novnc"
 export FNWEBDESK_XSESSION_D="${SB}/xsession.d"
+
+# 模拟 startx 生成的授权文件（GPU 模式要把它的路径写进 unit）
+: > "${SB_HOME}/.Xauthority"
 
 pass=0; fail=0
 ok()  { echo "  ✓ $1"; pass=$((pass+1)); }
@@ -197,11 +216,11 @@ check "生成了 web 单元" "[ -f '${WEB_UNIT}' ]"
 check "单元里用 xinit 拉 xfce4-session" "grep -q 'xinit /etc/X11/Xsession xfce4-session' '${VNC_UNIT}'"
 check "识别出中文 locale（zh_CN.utf8 → zh_CN.UTF-8）" "grep -q 'Environment=LANG=zh_CN.UTF-8' '${VNC_UNIT}'"
 check "中文界面同时传 LANGUAGE" "grep -q 'Environment=LANGUAGE=zh_CN:zh' '${VNC_UNIT}'"
-check "VNC 端口与分辨率写入单元" "grep -q -- '-rfbport 5901' '${VNC_UNIT}' && grep -q -- '-geometry 2560x1440' '${VNC_UNIT}'"
+check "VNC 端口与分辨率写入单元" "grep -q -- '-rfbport ${TVP}' '${VNC_UNIT}' && grep -q -- '-geometry 2560x1440' '${VNC_UNIT}'"
 check "VNC 只监听本机" "grep -q -- '-localhost' '${VNC_UNIT}'"
 check "VNC 强制密码认证" "grep -q -- '-SecurityTypes VncAuth' '${VNC_UNIT}'"
 check "单元不含 Conflicts=xrdp" "! grep -q 'Conflicts' '${VNC_UNIT}'"
-check "web 单元转发到 127.0.0.1:5901" "grep -q '127.0.0.1:6080 127.0.0.1:5901' '${WEB_UNIT}'"
+check "web 单元转发到 127.0.0.1:${TVP}" "grep -q '127.0.0.1:${TWP} 127.0.0.1:${TVP}' '${WEB_UNIT}'"
 check "VNC 单元关掉 systemd 启动次数上限" "grep -q 'StartLimitIntervalSec=0' '${VNC_UNIT}'"
 check "web 单元关掉 systemd 启动次数上限" "grep -q 'StartLimitIntervalSec=0' '${WEB_UNIT}'"
 check "会话带 FNWEBDESK_SESSION 标记" "grep -q 'Environment=FNWEBDESK_SESSION=1' '${VNC_UNIT}'"
@@ -211,7 +230,7 @@ check "Xvnc 放宽黑名单" "grep -q -- '-BlacklistThreshold=1000' '${VNC_UNIT}
 check "Xvnc 钉死三个超时为 0（关浏览器不退出）" "grep -q -- '-MaxDisconnectionTime=0' '${VNC_UNIT}'"
 check "生成免黑屏片段" "[ -f '${SB}/xsession.d/99fnwebdesk-noblank' ]"
 check "免黑屏只对 fnwebdesk 会话生效" "grep -q 'FNWEBDESK_SESSION' '${SB}/xsession.d/99fnwebdesk-noblank'"
-check "deploy.conf 端口正确" "grep -q '^WEB_PORT=6080$' '${CONF}' && grep -q '^VNC_PORT=5901$' '${CONF}'"
+check "deploy.conf 端口正确" "grep -q '^WEB_PORT=${TWP}$' '${CONF}' && grep -q '^VNC_PORT=${TVP}$' '${CONF}'"
 check "deploy.conf 记录 autologin" "grep -q '^AUTOLOGIN=on$' '${CONF}'"
 check "deploy.conf 带密码（一键进入用）" "grep -qE '^VNC_PASSWORD=[A-Za-z0-9]{8}$' '${CONF}'"
 check "明文密码备份 0600" "[ -f '${FNWEBDESK_CONF_DIR}/passwd.plain' ]"
@@ -294,11 +313,50 @@ check "deploy.conf 仍是 MODE=split" "grep -q '^MODE=split$' '${CONF}'"
 OUT="$(bash "${DEPLOY}" status 2>&1)"
 check "status 如实显示拆分模式" "echo \"\${OUT}\" | grep -q 'split：Xvnc 常驻'"
 
-echo "5.95) --single 显式回滚到单进程模式"
+echo "5.95) --gpu 从 split 安全切到 GPU 物理桌面"
+GPU_UNIT="${FNWEBDESK_UNIT_DIR}/fnwebdesk-x11vnc.service"
+bash "${DEPLOY}" install --gpu --xauth "${SB_HOME}/.Xauthority" >/dev/null 2>&1
+check "生成 x11vnc 单元" "[ -f '${GPU_UNIT}' ]"
+check "拆分单元已移除" "[ ! -f '${SPLIT_XVNC}' ] && [ ! -f '${SPLIT_SESSION}' ]"
+check "旧的整体 vnc 单元已移除" "[ ! -f '${VNC_UNIT}' ]"
+check "默认接管物理 display :0" "grep -q 'Environment=DISPLAY=:0' '${GPU_UNIT}'"
+check "x11vnc 用 -display :0" "grep -q -- '-display :0' '${GPU_UNIT}'"
+check "x11vnc 记录 Xauthority" "grep -q 'AUTH=\"${SB_HOME}/.Xauthority\"' '${GPU_UNIT}'"
+check "x11vnc 用 -auth 读取授权" "grep -q -- '-auth' '${GPU_UNIT}'"
+check "Xauthority 失效时自动回退 guess" "grep -q 'AUTH=guess' '${GPU_UNIT}'"
+check "x11vnc 只监听本机" "grep -q -- '-localhost' '${GPU_UNIT}'"
+check "x11vnc 使用同一个密码文件" "grep -q -- '-rfbauth .*fnwebdesk.passwd' '${GPU_UNIT}'"
+check "x11vnc 关客户端也不退出" "grep -q -- '-forever' '${GPU_UNIT}'"
+check "x11vnc 允许多客户端共享" "grep -q -- '-shared' '${GPU_UNIT}'"
+check "web 单元转发到 x11vnc" "grep -q 'Wants=${GPU_UNIT##*/}' '${WEB_UNIT}'"
+check "deploy.conf 记录 MODE=gpu" "grep -q '^MODE=gpu$' '${CONF}'"
+check "deploy.conf 记录 DISPLAY=:0" "grep -q '^DISPLAY=:0$' '${CONF}'"
+check "deploy.conf 记录 UNIT_VNC=x11vnc" "grep -q '^UNIT_VNC=fnwebdesk-x11vnc.service$' '${CONF}'"
+check "旧 Xvnc 授权文件已清理" "[ ! -e '${FNWEBDESK_CONF_DIR}/Xauthority' ]"
+check "虚拟屏免黑屏片段已清理" "[ ! -f '${SB}/xsession.d/99fnwebdesk-noblank' ]"
+OUT="$(bash "${DEPLOY}" status 2>&1)"
+check "status 如实显示 GPU 模式" "echo \"\${OUT}\" | grep -q 'gpu：x11vnc 接管'"
+
+echo "5.96) 不带参数重跑 install 沿用 gpu 且保持 :0"
+bash "${DEPLOY}" install >/dev/null 2>&1
+check "模式没被切回虚拟屏" "[ -f '${GPU_UNIT}' ] && [ ! -f '${VNC_UNIT}' ]"
+check "display 仍是 :0" "grep -q '^DISPLAY=:0$' '${CONF}'"
+check "deploy.conf 仍是 MODE=gpu" "grep -q '^MODE=gpu$' '${CONF}'"
+
+echo "5.97) cleanup 清掉旧模式残留单元"
+: > "${FNWEBDESK_UNIT_DIR}/fnwebdesk-xvnc.service"
+: > "${FNWEBDESK_UNIT_DIR}/fnwebdesk-web.service.bak-20260101"
+bash "${DEPLOY}" cleanup >/dev/null 2>&1
+check "残留的 xvnc 单元已删除" "[ ! -f '${SPLIT_XVNC}' ]"
+check "旧单元备份已删除" "[ ! -f '${FNWEBDESK_UNIT_DIR}/fnwebdesk-web.service.bak-20260101' ]"
+check "当前 x11vnc 单元保留" "[ -f '${GPU_UNIT}' ]"
+
+echo "5.98) --single 从 GPU 显式回滚到虚拟屏"
 bash "${DEPLOY}" install --single >/dev/null 2>&1
 check "vnc 单元回来了" "[ -f '${VNC_UNIT}' ]"
-check "拆分单元已移除" "[ ! -f '${SPLIT_XVNC}' ] && [ ! -f '${SPLIT_SESSION}' ]"
+check "x11vnc 单元已移除" "[ ! -f '${GPU_UNIT}' ]"
 check "deploy.conf 记录 MODE=single" "grep -q '^MODE=single$' '${CONF}'"
+check "回滚后 display 回到 :1（不抢物理 :0）" "grep -q '^DISPLAY=:1$' '${CONF}'"
 
 echo "6) uninstall"
 bash "${DEPLOY}" uninstall --purge >/dev/null 2>&1
