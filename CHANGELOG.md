@@ -2,6 +2,37 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-12-04
+
+### Added
+
+- **GPU 物理桌面模式 `--gpu`**：用 `x11vnc` 接管 `startx` 已在显卡上拉起的 `Xorg :0`，
+  适合 DP 接显示器或 **DP 诱骗器**。Xorg 生命周期完全由用户控制，脚本不停止/重启它。
+- **Xauthority 自动探测**：`--xauth` → 从当前 `Xorg` 命令行解析 `-auth`
+  （startx 的 `/tmp/serverauth.*`）→ 上次 `deploy.conf` → `~/.Xauthority` → `$XAUTHORITY`
+  → GDM → `-auth guess`。unit 在记录的授权文件失效时也会自动回退 `guess`，
+  startx 重启后通常不需要重跑 install。
+- **`cleanup` 命令**：只清当前模式用不到的旧单元、`/etc/fnwebdesk/Xauthority` 和
+  虚拟屏免黑屏片段；不碰用户 `~/.Xauthority`、`/tmp/serverauth.*`、密码文件或运行中的 Xorg。
+- **模式/用户记忆增强**：不带 `--user` 重跑 `install` 会沿用上次部署的桌面用户；
+  `--display` 也会按模式继承，`--gpu` 默认 `:0`，切回虚拟屏默认 `:1`。
+- **`status` / `diagnose` 增加 GPU 段**：物理 X socket、Xauthority、Xorg/x11vnc 进程、
+  `xrandr` 输出，方便判断诱骗器是否被识别。
+
+### Changed
+
+- FPK 状态页显示「桌面模式」和物理 display；故障引导页按 `deploy.conf` 的
+  `UNIT_VNC` 显示正确的单元名（`fnwebdesk-x11vnc` 或 `fnwebdesk-vnc`）。
+- 测试改用非默认端口（15901/16080），避免在已部署本项目的机器上跑测试时和真实
+  5901/6080 抢端口。
+- 构建/图标脚本改用 `python3`（Debian 12 默认没有 `python` 命令）。
+- 部署测试从 72 项增加到 98 项。
+
+### Security
+
+- GPU 模式继续使用 `x11vnc -localhost` + VNC 密码，对外仍只暴露 FPK 的 6081。
+- `x11vnc` 只读现有 Xauthority，不复制、不修改、不删除用户的授权文件。
+
 ## [1.1.0] - 2026-11-22
 
 首个公开发布版本。**1.0.x 是内部迭代，不建议再使用。**

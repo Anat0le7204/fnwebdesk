@@ -58,6 +58,37 @@ systemd: fnwebdesk-session   → /etc/X11/Xsession xfce4-session （DISPLAY=:1�
 
 > 两种模式的单元不会共存：切换时会 `disable --now` 并删掉另一套，避免两个 X server 抢 `:1`。
 
+### GPU 物理桌面（`--gpu`）
+
+```
+startx（用户手工执行，生命周期不归 fnwebdesk 管）
+  └─ Xorg :0（GPU → DP 显示器 / DP 诱骗器）
+       └─ xfce4-session
+
+systemd: fnwebdesk-x11vnc → x11vnc -display :0 -auth <Xauthority> -rfbport 5901 -localhost
+systemd: fnwebdesk-web   → websockify 6080 → 127.0.0.1:5901
+```
+
+**为什么用 x11vnc 而不是 Xvnc**：Xvnc 自己创建虚拟 framebuffer，拿不到显卡的真实输出；
+x11vnc 是“屏幕采集器”，直接读已存在的 Xorg。换成 DP 诱骗器后 Xorg 仍认为有输出，
+x11vnc 不需要改参数。
+
+**为什么不把 Xorg 也交给 systemd**：用户明确要求用 `startx` 管理物理桌面，而且
+GPU 驱动/EDID/多屏布局属于宿主机环境，脚本不应该接管。`fnwebdesk-x11vnc` 只做两件事：
+等 `/tmp/.X11-unix/X0` 出现、用 `-auth` 连上去。Xorg 退出时 x11vnc 跟着退出，
+systemd 2 秒后重试；Xorg 重新 `startx` 后自动接回。
+
+**Xauthority 从哪来**：优先级是 `--xauth` → 从当前 `Xorg` 命令行解析 `-auth`
+（startx 常用 `/tmp/serverauth.*`，重启后能自动跟上）→ `deploy.conf` 的 `XAUTH` →
+桌面用户 `~/.Xauthority` → `$XAUTHORITY` → `/run/user/<uid>/gdm/Xauthority` →
+`-auth guess`。这个路径写进 unit，不会被复制到 `/etc`；unit 启动时如果该路径已不存在
+（startx 重启后临时授权文件会变），会自动回退 `-auth guess`。
+
+**切换边界**：`install --gpu` 只停/删 `fnwebdesk-vnc`、`fnwebdesk-xvnc`、
+`fnwebdesk-session`，**不碰 Xorg/startx**；`install --single` 反向操作并回到 `:1`。
+`cleanup` 只删旧模式残留的单元和 `/etc/fnwebdesk/Xauthority`，不碰用户的
+`~/.Xauthority`、`/tmp/serverauth.*`、`~/.vnc/fnwebdesk.passwd`。
+
 ## 端口与信任边界
 
 ```
@@ -78,8 +109,9 @@ systemd: fnwebdesk-session   → /etc/X11/Xsession xfce4-session （DISPLAY=:1�
 |---|---|---|
 | `/etc/fnwebdesk/deploy.conf` | 0755 目录 / 文件 0644 | 端口、用户、模式、`AUTOLOGIN`、可选密码。FPK 以普通用户运行，必须可读 |
 | `/etc/fnwebdesk/passwd.plain` | 0600 | 明文密码，重装时沿用，避免每次 install 换密码 |
-| `/etc/fnwebdesk/Xauthority` | 0600（属主=桌面用户） | 拆分模式的 X cookie |
-| `~/.vnc/fnwebdesk.passwd` | 0600 | VNC 实际校验的密码文件 |
+| `/etc/fnwebdesk/Xauthority` | 0600（属主=桌面用户） | 拆分模式 Xvnc 的 X cookie；GPU 模式会删除 |
+| `~/.vnc/fnwebdesk.passwd` | 0600 | VNC 实际校验的密码文件（Xvnc / x11vnc 共用） |
+| `/tmp/serverauth.*` | Xorg 自己管理 | `startx` 生成的物理 X 授权；脚本只读，不复制不删除 |
 | `~/.config/xfce4` | 用户 | 桌面配置，与 XRDP 共用（通常正是期望行为） |
 
 `deploy.conf` 字段：
@@ -91,9 +123,11 @@ WEB_BIND=127.0.0.1
 DESKTOP_USER=root
 DISPLAY=:1
 RESOLUTION=1920x1080
-MODE=single            # single | split
+MODE=single            # single | split | gpu
+XAUTH=/tmp/serverauth.XXXX  # 仅 gpu：x11vnc -auth 的值（可能是 guess）
 AUTOLOGIN=on           # off 时不写 VNC_PASSWORD，FPK 只做转发
 VNC_PASSWORD=...       # 仅 AUTOLOGIN=on
+UNIT_VNC=fnwebdesk-x11vnc.service  # gpu 模式下 FPK 状态页要查的单元
 ```
 
 ## FPK 生命周期
@@ -132,4 +166,5 @@ XRDP 的会话是**按连接临时创建**的：用户登录时才 `Xvnc :10`（
 | HTTP 明文 | 公网必须自己加反代 |
 | `resize=remote` | 窗口大小随浏览器变，Xvnc 会重分配帧缓冲（1.12 有轻微内存增长） |
 | 依赖 apt | 源不可用时安装失败，无离线包 |
-| 锁屏被关掉 | 本会话不锁屏（VNC 里锁上就解不开）；XRDP 不受影响 |
+| 锁屏被关掉 | 虚拟屏会话不锁屏（VNC 里锁上就解不开）；XRDP 不受影响 |
+| GPU 模式绑定物理屏 | 分辨率随 Xorg/诱骗器 EDID，不随浏览器窗口变化；`startx` 重启后 Xauthority 会变，需要重跑 `install --gpu` |

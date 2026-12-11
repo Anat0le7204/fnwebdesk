@@ -12,8 +12,8 @@
 [![License](https://img.shields.io/badge/license-MIT-059669.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Debian%2012-0891b2.svg)](#兼容性)
 [![Shell](https://img.shields.io/badge/shell-bash%204%2B-4EAA25.svg)](deploy/fnwebdesk-deploy.sh)
-[![Tests](https://img.shields.io/badge/tests-103%20assertions-blue.svg)](tools/)
-[![Version](https://img.shields.io/badge/version-1.1.0-orange.svg)](CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-129%20assertions-blue.svg)](tools/)
+[![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)](CHANGELOG.md)
 
 [快速开始](#快速开始) · [架构](#架构) · [配置](#配置项) · [排障](docs/manual.md#5-断连排查novnc-顶部显示无法连接到服务器) · [常见问题](#常见问题) · [English](README.en.md)
 
@@ -25,15 +25,22 @@
 
 飞牛 fnOS 上常见的远程桌面做法是装 **XRDP**（3389）。它的问题是：**RDP 是二进制协议，浏览器打不开**，外网一般也不通 3389，必须装客户端。
 
-`fnwebdesk` 换了一条路：在 NAS 上起一个虚拟屏 + TigerVNC，再用 noVNC 把画面转成 **WebSocket** 推到浏览器。于是：
+`fnwebdesk` 换了一条路：在 NAS 上起一个 VNC 后端，再用 noVNC 把画面转成 **WebSocket** 推到浏览器。于是：
 
 - 应用中心里出现「网页桌面」图标，点开就是桌面（`type: url`，新标签页）；
 - 端口只有 **6081**，走标准 HTTP，手机、iPad、任何浏览器都能连；
 - **关掉浏览器，桌面还留在 NAS 上** —— 下次打开还是原来那个，窗口都在。
 
+它支持两种桌面来源：
+
+| 模式 | 桌面从哪来 | 适合 |
+|---|---|---|
+| 默认（`single` / `--split`） | 虚拟屏 `Xvnc :1` | 没有接显示器，纯远程使用 |
+| **GPU 物理桌面（`--gpu`）** | 显卡上的 `Xorg :0`，由 `startx` 拉起 | 本机 DP 接显示器，或接 **DP 诱骗器** 让 GPU 持续渲染 |
+
 ```
-浏览器 ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6080 ──TCP──▶ Xvnc :1 ──▶ XFCE
-                        （入口/反代）              （WS→TCP）          （虚拟屏）      （会话）
+虚拟屏：浏览器 ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6080 ──TCP──▶ Xvnc :1 ──▶ XFCE
+GPU   ：浏览器 ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6080 ──TCP──▶ x11vnc :0 ──▶ Xorg（GPU）──▶ XFCE
 ```
 
 ![架构图](docs/images/architecture.svg)
@@ -44,7 +51,8 @@
 |---|---|
 | **零客户端** | 浏览器直接开，无需 VNC Viewer / Remote Desktop |
 | **不用 Docker** | 部署脚本直接用宿主机的 XFCE，服务由 systemd 托管 |
-| **会话常驻** | Xvnc 不会因为「最后一个客户端离开」而退出；关标签页、换设备都接同一个桌面 |
+| **会话常驻** | Xvnc / x11vnc 不会因为「最后一个客户端离开」而退出；关标签页、换设备都接同一个桌面 |
+| **GPU 物理桌面** | `--gpu` 用 x11vnc 接管 `startx` 的 `:0`，显示器换成 DP 诱骗器也能继续渲染 |
 | **与 XRDP 共存** | 不修改 `~/.xsession`、`/etc/xrdp`、3389，两套桌面互不干扰 |
 | **应用中心入口** | 附带 FPK，装完在应用中心点图标即可；带状态页 `/_/` 与故障引导 |
 | **中文开箱可用** | 自动探测 `zh_CN.UTF-8` 并挂载宿主 CJK 字体，中文界面不变方块 |
@@ -72,6 +80,19 @@ sudo bash deploy/fnwebdesk-deploy.sh install
 ============================================================
 ```
 
+**1.1 用本机显卡的物理桌面（可选）**
+
+如果你已经在物理终端执行过 `startx`，桌面由显卡输出（DP 接显示器或诱骗器），
+让 fnwebdesk 接管这个 `:0` 即可：
+
+```bash
+# 先在物理终端 startx，确认已经有 /tmp/.X11-unix/X0
+sudo bash deploy/fnwebdesk-deploy.sh install --gpu --display :0 --user 你的桌面用户
+```
+
+脚本只会停掉旧的 `fnwebdesk-vnc` / `fnwebdesk-xvnc` 单元，**不会停止或重启你的 Xorg**。
+切换、回滚与残留清理见 [手册 2.7](docs/manual.md#gpu-mode)。
+
 **2. 装应用入口**
 
 把 `dist/fnwebdesk.fpk` 传到 NAS，应用中心 → 手动安装。没有现成的包就自己打：
@@ -94,9 +115,12 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:6080/vnc.html   # 200
 
 ```bash
 sudo bash deploy/fnwebdesk-deploy.sh status [--show-password]   # 状态 / 端口 / 会话时长 / 密码
+sudo bash deploy/fnwebdesk-deploy.sh install --gpu              # 切到 GPU 物理桌面（默认 :0）
+sudo bash deploy/fnwebdesk-deploy.sh install --single           # 从 GPU 回滚到虚拟屏
 sudo bash deploy/fnwebdesk-deploy.sh passwd 新密码               # 改密码（不断开桌面）
 sudo bash deploy/fnwebdesk-deploy.sh restart                    # 重启服务（桌面会重建）
 sudo bash deploy/fnwebdesk-deploy.sh logs                       # 最近日志
+sudo bash deploy/fnwebdesk-deploy.sh cleanup                    # 清理旧模式残留文件
 sudo bash deploy/fnwebdesk-deploy.sh diagnose --hours 12         # 断连排查（只读）
 sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 ```
@@ -105,19 +129,43 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]        # 卸载
 
 | 选项 | 默认 | 说明 |
 |---|---|---|
-| `--resolution 1920x1080` | `1920x1080` | 虚拟屏分辨率，改完需重启服务 |
-| `--user root` | `root` | 桌面以哪个系统用户运行，建议换成专用账号 |
+| `--resolution 1920x1080` | `1920x1080` | 虚拟屏分辨率；`--gpu` 下由 Xorg/显示器决定 |
+| `--user root` | `root` | 桌面以哪个系统用户运行；不写时沿用上次部署的用户 |
 | `--vnc-port 5901` | `5901` | VNC 端口，**始终只监听 127.0.0.1** |
 | `--web-port 6080` | `6080` | noVNC 端口；FPK 默认反代到它 |
 | `--bind 127.0.0.1` | `127.0.0.1` | 设成 `0.0.0.0` 可局域网直连 6080（不建议公网） |
 | `--password xxx` | 沿用上次 / 随机 | VNC 密码，只允许字母数字与 `_ . ! @ -` |
 | `--autologin on\|off` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
-| `--display :1` | `:1` | 使用哪个 X display |
+| `--display :1` | `:1` | 使用哪个 X display；`--gpu` 默认 `:0` |
+| `--xauth 文件` | 自动探测 | `--gpu` 模式下 x11vnc 使用的 Xauthority（startx 常在 `/tmp/serverauth.*`） |
+| **`--gpu`** | 关 | **GPU 物理桌面：x11vnc 接管 startx 起的 `:0`，适合显示器/DP 诱骗器** |
 | `--split` | 关 | 拆分模式：Xvnc 常驻、会话独立重启（会话崩了连接不断） |
-| `--single` | — | 显式回退到单进程模式 |
+| `--single` | — | 显式回退到单进程虚拟屏模式 |
 | `--with-desktop` | 关 | 没装 XFCE 时顺手装上 |
 
 模式会记在 `deploy.conf` 的 `MODE=` 里：**之后不带参数重跑 `install` 会沿用上次的模式**，不会因为改密码把常驻桌面重建掉。
+
+## GPU 物理桌面 / DP 诱骗器
+
+`--gpu` 不启动虚拟屏，而是用 **x11vnc** 接管 `startx` 已经在显卡上拉起的 `Xorg :0`：
+
+```
+startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
+                          ▲
+                 x11vnc :5901 ── websockify :6080 ── FPK :6081
+```
+
+- **显示器和诱骗器不需要改任何代码**：只要 Xorg 认为 DP 有输出，x11vnc 就能采集画面；
+  换诱骗器后如果 Xorg 没自动识别，重启一次 `startx` 即可。
+- **不会动你的 Xorg**：脚本只管理 `fnwebdesk-x11vnc.service`，`install --gpu` 不会停止/重启
+  `startx` 或 `Xorg`。
+- **安全回滚**：`install --single` 会停掉 x11vnc、恢复虚拟屏 Xvnc，并自动把 display 切回 `:1`，
+  不会去抢物理 `:0`。
+- **清残留**：`cleanup` 只删除本应用旧模式生成的单元、`/etc/fnwebdesk/Xauthority` 和
+  虚拟屏免黑屏片段，不碰 `~/.Xauthority`、`~/.vnc/fnwebdesk.passwd` 和正在运行的 Xorg。
+
+完整的切换前检查、验证命令和诱骗器更换步骤见
+[手册 2.7](docs/manual.md#gpu-mode)。
 
 ## 和你原来的 XRDP 是什么关系
 
@@ -150,6 +198,15 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 </details>
 
 <details>
+<summary><b>GPU 模式下换诱骗器/重启 startx 后连不上？</b></summary>
+
+`startx` 的 Xauthority 常在 `/tmp/serverauth.*`，重启后会换文件。x11vnc 单元在记录的
+文件失效时会自动回退 `-auth guess`；如果仍连不上，重新跑一次 `install --gpu`
+（会重新探测并重启 x11vnc），或在部署时用 `--xauth` 固定一个 `XAUTHORITY` 文件。
+`status` / `diagnose` 会显示物理 X socket 和授权文件。
+</details>
+
+<details>
 <summary><b>关掉浏览器，桌面会丢吗？</b></summary>
 
 不会。Xvnc 的三个超时（`MaxDisconnectionTime / MaxConnectionTime / MaxIdleTime`）显式钉成 `0`，会话在 systemd 里跑。用 `status` 看「桌面会话」那行，关掉浏览器后运行时长应继续增长。
@@ -175,7 +232,7 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 │   └── wizard/                  # 安装与设置向导
 ├── tools/
 │   ├── build.sh                 # 打包 + 全部自测
-│   ├── test-deploy.sh           # 部署脚本沙箱测试（72 项）
+│   ├── test-deploy.sh           # 部署脚本沙箱测试（98 项）
 │   ├── test-server.js           # 反代功能测试（31 项）
 │   ├── make_icons.py            # 生成图标
 │   └── fix_package.py           # 归一化权限/换行（Windows 打包必需）
@@ -194,6 +251,7 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 | 系统 | Debian 12 (bookworm)，飞牛 fnOS 1.x |
 | 桌面 | XFCE 4.18（`xfce4-session`），其它 X 会话理论上可用但未验证 |
 | TigerVNC | 1.12（Debian 12 仓库版）；1.13 亦可，参数兼容 |
+| x11vnc | Debian 12 仓库版（`--gpu` 模式使用） |
 | 架构 | x86_64 已验证；arm64 理论上可用（依赖同源包） |
 | Node.js | 仅打包/自测需要，**运行时不依赖** |
 | 端口 | 5901（仅本机）、6080（默认仅本机）、6081（FPK 入口） |

@@ -43,30 +43,36 @@
 
 ```bash
 # 传到 NAS 上，用 root 跑
-bash deploy/deploy/fnwebdesk-deploy.sh install
+bash deploy/fnwebdesk-deploy.sh install
 
 # 常用变体
-bash deploy/deploy/fnwebdesk-deploy.sh install --resolution 2560x1440
-bash deploy/deploy/fnwebdesk-deploy.sh install --bind 0.0.0.0          # 允许局域网直连 6080
-bash deploy/deploy/fnwebdesk-deploy.sh install --user nasadmin          # 桌面以自己的账号跑（共享它的家目录）
-bash deploy/deploy/fnwebdesk-deploy.sh install --autologin off          # 不把密码写给 FPK（每次手输）
-bash deploy/deploy/fnwebdesk-deploy.sh install --with-desktop           # 没装 XFCE 时顺手装
+bash deploy/fnwebdesk-deploy.sh install --resolution 2560x1440
+bash deploy/fnwebdesk-deploy.sh install --bind 0.0.0.0          # 允许局域网直连 6080
+bash deploy/fnwebdesk-deploy.sh install --user nasadmin          # 桌面以自己的账号跑（共享它的家目录）
+bash deploy/fnwebdesk-deploy.sh install --autologin off          # 不把密码写给 FPK（每次手输）
+bash deploy/fnwebdesk-deploy.sh install --with-desktop           # 没装 XFCE 时顺手装
+bash deploy/fnwebdesk-deploy.sh install --gpu --display :0       # GPU 物理桌面（startx 已拉起 :0）
 bash deploy/fnwebdesk-deploy.sh status --show-password
 bash deploy/fnwebdesk-deploy.sh passwd 新的八位密码
+bash deploy/fnwebdesk-deploy.sh cleanup
 bash deploy/fnwebdesk-deploy.sh logs
 bash deploy/fnwebdesk-deploy.sh uninstall --purge
 ```
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--resolution` | `1920x1080` | 虚拟屏分辨率（noVNC 开了 `resize=remote`，窗口变化时服务端会跟着改） |
+| `--resolution` | `1920x1080` | 虚拟屏分辨率（`--gpu` 下由 Xorg/显示器决定） |
 | `--vnc-port` | `5901` | VNC 端口，**始终只监听 127.0.0.1** |
 | `--web-port` | `6080` | noVNC 网页端口 |
 | `--bind` | `127.0.0.1` | 网页监听地址；`0.0.0.0` 才能局域网直连 |
-| `--user` | `root` | 桌面以哪个系统用户跑，决定能访问哪些文件 |
+| `--user` | `root` | 桌面以哪个系统用户跑；不写时沿用上次部署的用户 |
 | `--password` | 沿用上次 / 随机 8 位 | VNC 协议只认前 8 位 |
 | `--autologin` | `on` | 是否把密码写进 `deploy.conf` 供 FPK 一键进入 |
-| `--display` | `:1` | X display 号，和 XRDP 用的不冲突 |
+| `--display` | `:1`（`--gpu` 为 `:0`） | X display 号，和 XRDP 用的不冲突 |
+| `--xauth` | 自动探测 | `--gpu` 模式使用的 Xauthority；startx 常在 `/tmp/serverauth.*` |
+| `--gpu` | 关 | GPU 物理桌面：x11vnc 接管已存在的 Xorg `:0`，支持 DP 诱骗器 |
+| `--split` | 关 | Xvnc 常驻、会话独立重启 |
+| `--single` | — | 从 GPU/拆分模式回退到单进程虚拟屏 |
 
 ### 2.2 它到底做了什么
 
@@ -119,11 +125,11 @@ VNC_PASSWORD=ab12cd34
 
 ```bash
 # 换成你自己的飞牛账号（家目录、权限都照它的来）
-bash deploy/deploy/fnwebdesk-deploy.sh install --user 你的用户名
+bash deploy/fnwebdesk-deploy.sh install --user 你的用户名
 
 # 或者专门建一个干净账号（推荐）
 useradd -m -s /bin/bash webdesk
-bash deploy/deploy/fnwebdesk-deploy.sh install --user webdesk
+bash deploy/fnwebdesk-deploy.sh install --user webdesk
 ```
 
 脚本会做这几件事，不用手工改：
@@ -150,7 +156,7 @@ ps -o user,cmd -C Xtigervnc                          # 进程属主应是新用�
 - XFCE 的配置存在该用户家目录的 `~/.config/xfce4`。如果这个账号平时也用 XRDP
   登录桌面，两边共用同一份配置（这通常是好事）。
 - root 那次的 `/root/.vnc/fnwebdesk.passwd` 会留着，不需要可以删。
-- 切回 root：`bash deploy/deploy/fnwebdesk-deploy.sh install --user root`。
+- 切回 root：`bash deploy/fnwebdesk-deploy.sh install --user root`。
 - 非 root 运行时，unit 里的 `ExecStartPre` 用了 systemd 的 `+` 前缀（以 root 执行），
   用来建 `/tmp/.X11-unix` 和清 X 锁文件 —— 否则普通用户起 Xvnc 会报
   `Could not create directory /tmp/.X11-unix` 或 `server already running`。
@@ -211,8 +217,8 @@ bash deploy/fnwebdesk-deploy.sh status
 会话），会话一退出整条链就重来。可以换成拆分模式：
 
 ```bash
-bash deploy/deploy/fnwebdesk-deploy.sh install --split     # Xvnc 常驻，会话单独重启
-bash deploy/deploy/fnwebdesk-deploy.sh install --single    # 回退（要显式指定）
+bash deploy/fnwebdesk-deploy.sh install --split     # Xvnc 常驻，会话单独重启
+bash deploy/fnwebdesk-deploy.sh install --single    # 回退（要显式指定）
 ```
 
 模式会记在 `deploy.conf` 的 `MODE=` 里：**之后不带参数重跑 `install`（比如改密码、
@@ -225,6 +231,136 @@ bash deploy/deploy/fnwebdesk-deploy.sh install --single    # 回退（要显式�
 有 `zh_CN.UTF-8` 就写进 unit 的 `Environment`，
 外加 `LANGUAGE=zh_CN:zh`，XFCE 菜单就是中文；没有就退回 `C.UTF-8`（界面英文，
 中文文件名照常显示，因为字体用的是宿主的 `fonts-noto-cjk` / `fonts-wqy-*`）。
+
+<a id="gpu-mode"></a>
+
+### 2.7 GPU 物理桌面模式（`--gpu`，含 DP 诱骗器）
+
+**适用场景**：NAS 有独立显卡，DP 口接了显示器；或者以后换成 **DP 诱骗器（dummy plug）**，
+让显卡以为一直有显示器，从而持续渲染。桌面由你在物理终端执行的 `startx` 拉起，
+fnwebdesk 只负责把这块真实屏幕转成网页。
+
+```
+startx → Xorg :0（GPU → DP 显示器 / 诱骗器）→ XFCE
+                        ▲
+               x11vnc :5901 ── websockify :6080 ── FPK :6081
+```
+
+和虚拟屏模式的本质区别：
+
+| | 虚拟屏（默认） | GPU 物理桌面（`--gpu`） |
+|---|---|---|
+| X server | `Xvnc :1`，由 fnwebdesk 启动 | `Xorg :0`，由你的 `startx` 启动 |
+| 谁管 X 生命周期 | systemd 单元 | **你自己**（脚本不停止/重启 Xorg） |
+| 分辨率 | `--resolution` 可改 | 由 Xorg/显示器/诱骗器 EDID 决定 |
+| VNC 后端 | TigerVNC `Xvnc` | `x11vnc` |
+| 显示器 | 不需要 | DP 显示器或 DP 诱骗器 |
+
+#### 2.7.1 切换前检查
+
+```bash
+# 1) 物理桌面必须在跑，且是 :0（你的 startx 默认一般就是 :0）
+ls -l /tmp/.X11-unix/X0
+ps -eo pid,user,args | grep -E '[X]org|[s]tartx'
+
+# 2) 确认当前部署信息（记下用户、密码、端口）
+sudo bash deploy/fnwebdesk-deploy.sh status --show-password
+
+# 3) 确认 Xorg 的授权文件（startx 常写成 /tmp/serverauth.XXXX）
+ps -eo args= | sed -n 's/.*[X]org .*:0 .*-auth \([^ ]*\).*/\1/p'
+```
+
+`--gpu` 会按以下顺序找 Xauthority：`--xauth` 参数 → 从当前 `Xorg` 命令行里的 `-auth`
+读取（startx 常是 `/tmp/serverauth.*`，startx 重启后能自动跟上）→ 上次 `deploy.conf`
+里的 `XAUTH` → 桌面用户的 `~/.Xauthority` → `$XAUTHORITY` →
+`/run/user/<uid>/gdm/Xauthority`。都找不到才退回 `x11vnc -auth guess`。
+
+#### 2.7.2 安全切换（不重启、不丢 Xorg）
+
+```bash
+# 先备份配置和旧单元（可随时回滚）
+sudo cp -a /etc/fnwebdesk "/root/fnwebdesk-backup-$(date +%Y%m%d-%H%M%S)"
+sudo cp -a /etc/systemd/system/fnwebdesk-*.service /root/ 2>/dev/null || true
+
+# 保持物理桌面运行，直接切；脚本只停掉旧的 fnwebdesk Xvnc 单元
+sudo bash deploy/fnwebdesk-deploy.sh install --gpu --display :0 --user 你的桌面用户
+
+# 如果 Xauthority 特殊，显式指定（示例）
+sudo bash deploy/fnwebdesk-deploy.sh install --gpu --display :0 \
+    --user 你的桌面用户 --xauth /tmp/serverauth.XXXXXX
+```
+
+脚本会做这些事：
+
+1. 安装 `x11vnc`（以及 noVNC / websockify；密码文件继续用 `~/.vnc/fnwebdesk.passwd`）；
+2. 停用并删除 `fnwebdesk-vnc` / `fnwebdesk-xvnc` / `fnwebdesk-session` 旧单元，
+   以及 `fnwebdesk-*.service.bak*` / `.save` 旧备份；
+3. 删除旧 Xvnc 的 `/etc/fnwebdesk/Xauthority` 和虚拟屏免黑屏片段；
+4. 写 `fnwebdesk-x11vnc.service`（`-display :0 -localhost -rfbauth ... -forever -shared`）；
+5. 启动 x11vnc + websockify，做端口和 `/vnc.html` 自检。
+
+**它不会做**：停止/重启 `Xorg`、`startx`、`xfce4-session`；不会删除你的
+`~/.Xauthority`、`~/.vnc/fnwebdesk.passwd` 或 `/tmp/serverauth.*`。
+
+验证：
+
+```bash
+sudo bash deploy/fnwebdesk-deploy.sh status
+systemctl status fnwebdesk-x11vnc fnwebdesk-web
+journalctl -u fnwebdesk-x11vnc -n 50 --no-pager
+```
+
+浏览器打开 FPK 入口，或直接访问 `http://127.0.0.1:6080/vnc.html`。
+
+#### 2.7.3 换 DP 诱骗器
+
+诱骗器对软件是透明的：它让 DP 口保持“有显示器”的 EDID，Xorg 继续渲染，
+x11vnc 继续采集。推荐顺序：
+
+1. 先关机/注销，插上诱骗器，再开机执行 `startx`（最稳，Xorg 会按诱骗器 EDID 建屏）；
+2. 如果热插拔后画面没了，重启一次 `startx`；
+3. `startx` 重启后 `/tmp/serverauth.*` 会换文件；unit 会先尝试记录的路径，失效则
+   自动回退 `-auth guess`。如果仍连不上，重新跑一次 `install --gpu` 刷新授权路径
+   （或部署时用固定的 `XAUTHORITY` + `--xauth`）；
+4. 用 `xrandr --display :0` 确认诱骗器输出的分辨率。
+
+#### 2.7.4 回滚与残留清理
+
+```bash
+# 回到虚拟屏（会自动用 :1，避免抢物理 :0）
+sudo bash deploy/fnwebdesk-deploy.sh install --single
+
+# 或回到拆分模式
+sudo bash deploy/fnwebdesk-deploy.sh install --split
+
+# 只清理旧模式残留（不影响当前模式和运行中的 Xorg）
+sudo bash deploy/fnwebdesk-deploy.sh cleanup
+```
+
+`cleanup` 会删除：不属于当前模式的 `fnwebdesk-*` 单元、旧单元备份
+（`fnwebdesk-*.service.bak*` / `.save`）、非 split 模式下的 `/etc/fnwebdesk/Xauthority`、
+GPU 模式下的 `99fnwebdesk-noblank`，以及 **PID 已不存在**的旧虚拟屏 `:1` 锁文件和 socket。
+它**不会**删除 `~/.Xauthority`、`/tmp/serverauth.*`、`~/.vnc/fnwebdesk.passwd`。
+
+彻底卸载：
+
+```bash
+sudo bash deploy/fnwebdesk-deploy.sh uninstall --purge
+```
+
+如果确实要手工清理已退出的旧虚拟屏残留锁文件，先确认没有 Xvnc 进程，再删：
+
+```bash
+pgrep -a Xtigervnc || true
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
+```
+
+> 不要在 Xorg 还运行时删除 `/tmp/serverauth.*`，否则 x11vnc 会失去授权。
+
+**画面不刷新/局部花屏（少见）**：个别 GPU/合成器组合对 XDamage 支持不好，可临时在
+`fnwebdesk-x11vnc.service` 的 `x11vnc` 参数里加 `-noxdamage` 后
+`systemctl daemon-reload && systemctl restart fnwebdesk-x11vnc`。下次重跑 `install --gpu`
+会覆盖这个手工改动，需要长期使用请把参数反馈到脚本里。
 
 ---
 
@@ -248,7 +384,7 @@ bash deploy/deploy/fnwebdesk-deploy.sh install --single    # 回退（要显式�
 流程一路下一步就行。之后在「应用中心 → 网页桌面 → 设置」里可以改，留空 = 不变。
 
 改了部署脚本的端口，不用动应用设置：重跑
-`bash deploy/deploy/fnwebdesk-deploy.sh install --web-port 6090` 后，应用每次请求都会重新读
+`bash deploy/fnwebdesk-deploy.sh install --web-port 6090` 后，应用每次请求都会重新读
 `deploy.conf`（状态页和首页跳转逻辑即时生效）。
 
 ### 3.3 为什么 noVNC 只能通过 FPK 访问
@@ -317,7 +453,7 @@ bash deploy/fnwebdesk-deploy.sh diagnose
 
 | 结论 | 处理 |
 |---|---|
-| 提示单元是旧版生成的 / 停在 `failed` | `bash deploy/deploy/fnwebdesk-deploy.sh install`（幂等，密码不变）。旧单元没有 `StartLimitIntervalSec=0`，systemd 放弃后就永远起不来 |
+| 提示单元是旧版生成的 / 停在 `failed` | `bash deploy/fnwebdesk-deploy.sh install`（幂等，密码不变）。旧单元没有 `StartLimitIntervalSec=0`，systemd 放弃后就永远起不来 |
 | `NRestarts` 一直涨 | 看第 4 节最后一条错误；`journalctl -u fnwebdesk-vnc -n 100` 找首次失败原因 |
 | 服务侧全绿（端口通、页面 200） | 断开在「浏览器 → 入口」这段：看 FPK 状态页 `http://NAS:6081/_/` 的延迟，或浏览器直接刷新（noVNC 会自动重连） |
 | 有 `OOM` | 降分辨率（`--resolution 1600x900`）、加内存，或减少桌面里常开的程序 |
@@ -452,7 +588,7 @@ FPK 是标准「端口服务」入口，飞牛会按入口分配访问方式；n
 bash tools/build.sh                 # 结构校验 + 语法 + 两套功能测试 + 打包
 SKIP_TESTS=1 bash tools/build.sh     # 只打包
 
-bash tools/test-deploy.sh      # 72 项：沙箱里跑 install/status/passwd/重装/切换模式/诊断/卸载
+bash tools/test-deploy.sh      # 98 项：沙箱里跑 install/status/passwd/重装/切换模式/GPU/诊断/清理/卸载
 node tools/test-server.js      # 31 项：HTTP 转发 / WS 隧道 / 一键进入 / 502 引导页 / 断连重连
 ```
 

@@ -10,7 +10,7 @@ No VNC/RDP client, no Docker, no changes to your existing XRDP setup.
 
 [![License](https://img.shields.io/badge/license-MIT-059669.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Debian%2012-0891b2.svg)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-103%20assertions-blue.svg)](tools/)
+[![Tests](https://img.shields.io/badge/tests-129%20assertions-blue.svg)](tools/)
 
 [中文](README.md) · [Quick start](#quick-start) · [Docs](docs/manual.md)
 
@@ -23,15 +23,22 @@ No VNC/RDP client, no Docker, no changes to your existing XRDP setup.
 XRDP (port 3389) is the usual way to get a remote desktop on fnOS — but RDP is a binary
 protocol a browser cannot speak, and 3389 is rarely reachable from outside.
 
-`fnwebdesk` takes a different route: run a virtual X server (TigerVNC) on the NAS and stream
-it to the browser through noVNC. The result:
+`fnwebdesk` takes a different route: run a VNC backend on the NAS and stream it to the
+browser through noVNC. The result:
 
 - One icon in the fnOS App Center → a full XFCE desktop in a new tab;
 - Only **port 6081** is exposed, plain HTTP, works on phones and tablets;
 - **Close the browser and the desktop stays** on the NAS — reopen later and your windows are still there.
 
+Two desktop sources are supported:
+
+- **Virtual screen (default / `--split`)**: `Xvnc :1` — no monitor required.
+- **GPU physical desktop (`--gpu`)**: attach `x11vnc` to the `Xorg :0` started by `startx`,
+  using the real GPU output (DP monitor or a **DP dummy plug**).
+
 ```
-browser ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──WS──▶ websockify:6080 ──TCP──▶ Xvnc :1 ──▶ XFCE
+virtual: browser ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──▶ websockify:6080 ──TCP──▶ Xvnc :1 ──▶ XFCE
+GPU    : browser ──HTTP/WS──▶ fnwebdesk.fpk:6081 ──▶ websockify:6080 ──TCP──▶ x11vnc :0 ──▶ Xorg (GPU) ──▶ XFCE
 ```
 
 ![architecture](docs/images/architecture.svg)
@@ -64,6 +71,17 @@ make build            # → dist/fnwebdesk.fpk
 # 3) click "网页桌面" in App Center
 ```
 
+GPU physical desktop (monitor or DP dummy plug on the GPU):
+
+```bash
+# startx must already be running on :0
+sudo bash deploy/fnwebdesk-deploy.sh install --gpu --display :0 --user your-desktop-user
+# roll back to the virtual screen
+sudo bash deploy/fnwebdesk-deploy.sh install --single
+# remove leftovers from the old mode
+sudo bash deploy/fnwebdesk-deploy.sh cleanup
+```
+
 Verify the service directly:
 
 ```bash
@@ -85,15 +103,18 @@ sudo bash deploy/fnwebdesk-deploy.sh uninstall [--purge]
 
 | Option | Default | Description |
 |---|---|---|
-| `--resolution 1920x1080` | `1920x1080` | Virtual screen size |
-| `--user root` | `root` | User the desktop runs as — consider a dedicated account |
+| `--resolution 1920x1080` | `1920x1080` | Virtual screen size (ignored by `--gpu`) |
+| `--user root` | `root` | User the desktop runs as; kept from the previous deploy when omitted |
 | `--vnc-port 5901` | `5901` | VNC port, always bound to `127.0.0.1` |
 | `--web-port 6080` | `6080` | noVNC port (the FPK proxies to it) |
 | `--bind 127.0.0.1` | `127.0.0.1` | `0.0.0.0` exposes noVNC to the LAN (not recommended) |
 | `--password xxx` | kept / random | VNC password (`A-Za-z0-9_.!@-`) |
 | `--autologin on\|off` | `on` | Store the password in `deploy.conf` for one-click entry |
+| `--display :1` | `:1` (`:0` with `--gpu`) | X display to use |
+| `--xauth file` | auto-detect | Xauthority for x11vnc (`startx` often uses `/tmp/serverauth.*`) |
+| **`--gpu`** | off | **Attach x11vnc to the existing GPU/Xorg `:0` (monitor or DP dummy plug)** |
 | `--split` | off | Split mode: Xvnc stays up, the session restarts independently |
-| `--single` | — | Explicitly go back to single-process mode |
+| `--single` | — | Explicitly go back to single-process virtual-screen mode |
 | `--with-desktop` | off | Install XFCE if missing |
 
 The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` without flags
@@ -114,12 +135,13 @@ The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` witho
 - Single user / single display; concurrent viewers share one desktop.
 - Plain HTTP — put it behind a TLS reverse proxy before exposing it to the internet.
 - Desktop is **independent** from your XRDP session (XRDP sessions are created per connection).
-- Screen locking is disabled inside the web session (unlocking over VNC is not possible).
+- Screen locking is disabled inside the virtual web session (unlocking over VNC is not possible).
+- `--gpu` mode mirrors the physical desktop; it does not resize with the browser. If `startx` is restarted, re-run `install --gpu` so x11vnc picks up the new `/tmp/serverauth.*`.
 
 ## Development
 
 ```bash
-make test     # syntax checks + 72 deploy assertions + 31 proxy assertions (no NAS needed)
+make test     # syntax checks + 98 deploy assertions + 31 proxy assertions (no NAS needed)
 make build    # package dist/fnwebdesk.fpk
 ```
 
