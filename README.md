@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Debian%2012-0891b2.svg)](#兼容性)
 [![Shell](https://img.shields.io/badge/shell-bash%204%2B-4EAA25.svg)](deploy/fnwebdesk-deploy.sh)
 [![Tests](https://img.shields.io/badge/tests-129%20assertions-blue.svg)](tools/)
-[![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.1-orange.svg)](CHANGELOG.md)
 
 [快速开始](#快速开始) · [架构](#架构) · [配置](#配置项) · [排障](docs/manual.md#5-断连排查novnc-顶部显示无法连接到服务器) · [常见问题](#常见问题) · [English](README.en.md)
 
@@ -28,7 +28,8 @@
 `fnwebdesk` 换了一条路：在 NAS 上起一个 VNC 后端，再用 noVNC 把画面转成 **WebSocket** 推到浏览器。于是：
 
 - 应用中心里出现「网页桌面」图标，点开就是桌面（`type: url`，新标签页）；
-- 端口只有 **6081**，走标准 HTTP，手机、iPad、任何浏览器都能连；
+- 端口只有 **6081**，走标准 HTTP，手机、iPad、任何浏览器都能连；**IPv4/IPv6 双栈**，
+  IPv6 下用 `http://[<ipv6>]:6081/` 访问即可（想强制 IPv4-only：设 `FNWEBDESK_LISTEN_HOST=0.0.0.0`）；
 - **关掉浏览器，桌面还留在 NAS 上** —— 下次打开还是原来那个，窗口都在。
 
 它支持两种桌面来源：
@@ -272,7 +273,7 @@ apt-get install -y tigervnc-tools && ls -l /usr/bin/tigervncpasswd
 | tigervnc-scraping-server | Debian 12 仓库版（可选；`--gpu` 模式下提供 `X0tigervnc`，支持分辨率自适应） |
 | 架构 | x86_64 已验证；arm64 理论上可用（依赖同源包） |
 | Node.js | 仅打包/自测需要，**运行时不依赖** |
-| 端口 | 5901（仅本机）、6080（默认仅本机）、6081（FPK 入口） |
+| 端口 | 5901（仅本机）、6080（默认仅本机）、6081（FPK 入口，IPv4/IPv6 双栈） |
 
 ## 开发
 

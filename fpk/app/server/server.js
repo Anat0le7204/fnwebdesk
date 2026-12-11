@@ -22,7 +22,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const APP_NAME = process.env.TRIM_APPNAME || 'fnwebdesk';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const WWW_DIR = path.join(__dirname, '..', 'www');
 const LISTEN_PORT = Number(process.env.PORT || process.env.TRIM_SERVICE_PORT || 6081);
 const DEPLOY_CONF = process.env.FNWEBDESK_DEPLOY_CONF || '/etc/fnwebdesk/deploy.conf';
@@ -529,17 +529,34 @@ server.on('clientError', (err, socket) => {
   try { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); } catch (e) { /* ignore */ }
 });
 
+// 监听地址：默认 ::（IPv6 通配，Linux 上同时接受 IPv4 映射连接，即双栈），
+// 这样浏览器用 IPv4 或 IPv6 都能进；需要强制 IPv4-only 时设 FNWEBDESK_LISTEN_HOST=0.0.0.0。
+const LISTEN_HOST = process.env.FNWEBDESK_LISTEN_HOST || '::';
+let hostFallback = false;
+
 server.on('error', (e) => {
+  // 内核/容器禁用 IPv6 时 :: 会报 EAFNOSUPPORT；回退到 IPv4，别让整个应用起不来
+  if (!hostFallback && LISTEN_HOST === '::' &&
+      (e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL')) {
+    hostFallback = true;
+    log('warn', `监听 ${LISTEN_HOST} 失败（${e.code}），回退到 0.0.0.0（仅 IPv4）`);
+    server.listen(LISTEN_PORT, '0.0.0.0', onListening);
+    return;
+  }
   log('error', `监听 ${LISTEN_PORT} 失败: ${e.message}`);
   process.exit(1);
 });
 
-server.listen(LISTEN_PORT, '0.0.0.0', () => {
+function onListening() {
   const t = getTarget();
   const d = deployInfo();
-  log('info', `fnwebdesk v${VERSION} 监听 0.0.0.0:${LISTEN_PORT}`);
+  const a = server.address();
+  const fam = a && a.family === 'IPv6' ? 'IPv6/IPv4 双栈' : '仅 IPv4';
+  log('info', `fnwebdesk v${VERSION} 监听 ${LISTEN_HOST}:${LISTEN_PORT}（${fam}）`);
   log('info', `目标 ${t.host}:${t.port}｜部署信息 ${d.deployed ? '已读取' : '未找到'}｜一键进入 ${d.password && d.autologin !== 'off' ? '开' : '关'}`);
-});
+}
+
+server.listen(LISTEN_PORT, LISTEN_HOST, onListening);
 
 const shutdown = (sig) => {
   log('info', `收到 ${sig}，退出`);

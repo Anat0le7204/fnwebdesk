@@ -27,7 +27,7 @@ protocol a browser cannot speak, and 3389 is rarely reachable from outside.
 browser through noVNC. The result:
 
 - One icon in the fnOS App Center → a full XFCE desktop in a new tab;
-- Only **port 6081** is exposed, plain HTTP, works on phones and tablets;
+- Only **port 6081** is exposed, plain HTTP, works on phones and tablets; **dual-stack IPv4/IPv6**, reach it as `http://[<ipv6>]:6081/` (force IPv4-only with `FNWEBDESK_LISTEN_HOST=0.0.0.0`);
 - **Close the browser and the desktop stays** on the NAS — reopen later and your windows are still there.
 
 Two desktop sources are supported:

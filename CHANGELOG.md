@@ -2,6 +2,13 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.2.1] - 2026-12-11
+
+### Added
+
+- FPK 入口改为双栈监听（默认 `::`）：有 IPv6 的机器可直接用 `http://[<ipv6>]:6081/` 访问；
+  IPv6 不可用时自动回退 `0.0.0.0`，也可用 `FNWEBDESK_LISTEN_HOST` 强制 IPv4-only。
+
 ## [1.2.0] - 2026-12-04
 
 ### Added
