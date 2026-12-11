@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "本应用是<b>桌面入口</b>，不是桌面本体。<br><br>请先在 NAS 上用 root 执行部署脚本（用宿主机已装的 XFCE，不碰 Docker）：<br><code>bash fnwebdesk-deploy.sh install</code><br><br>它会在本机启动 Xvnc + XFCE + noVNC，并把端口和密码写到 <code>/etc/fnwebdesk/deploy.conf</code>。装完脚本后，这里的目标地址<b>直接下一步</b>即可，应用会自动读到 noVNC 端口。"
+        "helpText": "本应用是<b>桌面入口</b>，不是桌面本体。<br><br>请先在 NAS 上用 root 执行部署脚本（用宿主机已装的 XFCE，不碰 Docker）：<br><code>bash fnwebdesk-deploy.sh install</code><br><br>它会在本机启动 Xvnc + XFCE + noVNC，并把端口和密码写到 <code>/etc/fnwebdesk/deploy.conf</code>。<br><br>如果要用本机显卡的物理桌面（DP 显示器或诱骗器，已执行 startx），改用：<br><code>bash fnwebdesk-deploy.sh install --gpu --display :0</code><br><br>装完脚本后，这里的目标地址<b>直接下一步</b>即可，应用会自动读到 noVNC 端口。"
       },
       {
         "type": "text",

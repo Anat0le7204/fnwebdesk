@@ -4,7 +4,7 @@
  *
  * 链路：
  *   浏览器 → 本进程 :6081 ──HTTP/WS──▶ 127.0.0.1:6080（websockify + noVNC）
- *                                              └─▶ 127.0.0.1:5901 (Xvnc) ─▶ XFCE
+ *                                              └─▶ 127.0.0.1:5901 (Xvnc / x11vnc) ─▶ XFCE
  *
  * 它只做三件事：
  *   1. 把 noVNC 完整代理出去（含 WebSocket，noVNC 的画面就走这条）；
@@ -22,7 +22,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const APP_NAME = process.env.TRIM_APPNAME || 'fnwebdesk';
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 const WWW_DIR = path.join(__dirname, '..', 'www');
 const LISTEN_PORT = Number(process.env.PORT || process.env.TRIM_SERVICE_PORT || 6081);
 const DEPLOY_CONF = process.env.FNWEBDESK_DEPLOY_CONF || '/etc/fnwebdesk/deploy.conf';
@@ -100,8 +100,11 @@ function deployInfo() {
     vncPort: Number(d.VNC_PORT) || 0,
     bind: d.WEB_BIND || '',
     resolution: d.RESOLUTION || '',
+    display: d.DISPLAY || '',
     user: d.DESKTOP_USER || '',
     locale: d.LOCALE || '',
+    mode: d.MODE || '',
+    xauth: d.XAUTH || '',
     autologin: d.AUTOLOGIN || '',
     password: d.VNC_PASSWORD || '',
     deployedAt: d.DEPLOYED_AT || '',
@@ -201,15 +204,20 @@ function backendHint(t) {
   return `目标：<code>${escapeHtml(t.host + ':' + t.port)}</code>`;
 }
 
-const FIX_HINT = `
+function fixHint(unitVnc) {
+  const u = escapeHtml(unitVnc || 'fnwebdesk-vnc.service');
+  return `
 <h2>怎么修</h2>
-<pre>systemctl status fnwebdesk-vnc fnwebdesk-web
-journalctl -u fnwebdesk-vnc -n 50 --no-pager
-# 重新部署（沿用原密码）
+<pre>systemctl status ${u} fnwebdesk-web
+journalctl -u ${u} -n 50 --no-pager
+# 重新部署（沿用原密码与模式）
 bash fnwebdesk-deploy.sh install
+# GPU 物理桌面（startx + x11vnc）
+bash fnwebdesk-deploy.sh install --gpu --display :0
 # 只看状态
 bash fnwebdesk-deploy.sh status</pre>
 <p>如果还没跑过部署脚本，先在 NAS 上用 root 执行 <code>fnwebdesk-deploy.sh install</code>。</p>`;
+}
 
 function proxyHttp(req, res, t, upstreamPath) {
   const up = http.request({
@@ -242,14 +250,14 @@ function proxyHttp(req, res, t, upstreamPath) {
     if (res.headersSent) { try { res.destroy(); } catch (e) { /* ignore */ } return; }
     const code = err.code || '';
     const hint = code === 'ECONNREFUSED'
-      ? '目标端口没有服务在监听：noVNC / Xvnc 可能没启动。'
+      ? '目标端口没有服务在监听：noVNC / 后端 VNC（Xvnc 或 x11vnc）可能没启动。'
       : code === 'EHOSTUNREACH' || code === 'ETIMEDOUT'
         ? '目标主机不可达。'
         : '请检查部署脚本是否跑过、端口是否对得上。';
     res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(errorPage(502, '桌面服务没起来',
       `<p>${escapeHtml(hint)}</p><p>${backendHint(t)}</p>
-       <p>错误码：<code>${escapeHtml(code || err.message)}</code></p>${FIX_HINT}`));
+       <p>错误码：<code>${escapeHtml(code || err.message)}</code></p>${fixHint(deployInfo().unitVnc)}`));
   });
 
   req.pipe(up);
@@ -297,8 +305,8 @@ function proxyUpgrade(req, socket, head, t, upstreamPath) {
     socket.pipe(up);
     // 注意 'end' 与 'close' 都要听：对端半关闭时只有 'end' 会立刻触发，
     // 而 'close' 要等两个方向都结束（有时会拖很久），只等 close 会漏记。
-    up.on('end', () => logClose('后端断开（Xvnc/websockify 侧）'));
-    up.on('close', () => logClose('后端关闭（Xvnc/websockify 侧）'));
+    up.on('end', () => logClose('后端断开（VNC/websockify 侧）'));
+    up.on('close', () => logClose('后端关闭（VNC/websockify 侧）'));
     socket.on('end', () => logClose('浏览器断开（FIN / 关标签页）'));
     socket.on('close', () => logClose('浏览器关闭（FIN / 关标签页）'));
     up.on('error', (e) => { logClose('后端错误 ' + (e.code || e.message)); try { socket.destroy(); } catch (err) { /* ignore */ } });
@@ -357,7 +365,12 @@ function statusPage(state) {
        ${row('VNC / noVNC 端口', state.deploy.deployed
           ? `VNC <code>${state.deploy.vncPort}</code>　noVNC <code>${state.deploy.webPort}</code>（${escapeHtml(state.deploy.bind || '-')}）`
           : '-')}
-       ${row('虚拟屏', state.deploy.deployed
+       ${row('桌面模式', state.deploy.deployed
+          ? (state.deploy.mode === 'gpu'
+              ? `GPU 物理桌面 <code>${escapeHtml(state.deploy.display || ':0')}</code>（x11vnc）`
+              : `${escapeHtml(state.deploy.mode || 'single')}（虚拟屏 Xvnc）`)
+          : '-')}
+       ${row('显示', state.deploy.deployed
           ? `${escapeHtml(state.deploy.resolution || '-')}　用户 <code>${escapeHtml(state.deploy.user || '-')}</code>`
           : '-')}
        ${row('服务状态', `vnc: ${badge(state.unitVnc === 'active', state.unitVnc, state.unitVnc || 'unknown')}　` +
@@ -365,7 +378,7 @@ function statusPage(state) {
        ${row('一键进入', state.autologin ? '已开启（入口页带密码跳转）' : '未开启（进 noVNC 连接面板手填密码）')}
        ${row('版本', `v${escapeHtml(state.version)}　端口 <code>${state.listenPort}</code>`)}
      </table>
-     ${state.up ? '' : FIX_HINT}
+     ${state.up ? '' : fixHint(state.deploy.unitVnc)}
      <h2>其它入口</h2>
      <p>直接打开 noVNC：<a href="/vnc.html">/vnc.html</a>　·
         接口：<a href="/_/api/state">/_/api/state</a></p>`
