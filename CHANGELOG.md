@@ -2,6 +2,18 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-12
+
+### Added
+
+- 支持直接以 HTTPS 监听 6081：证书放到 `/etc/fnwebdesk/tls/{fullchain.pem,privkey.pem}` 即自动启用，
+  读不到时回退 HTTP（不会让应用起不来）；路径可用 `FNWEBDESK_TLS_CERT` / `FNWEBDESK_TLS_KEY` 覆盖。
+  noVNC 走 https 后浏览器才提供安全上下文能力（如 `navigator.clipboard`），密码与画面也不再明文过公网。
+
+### Changed
+
+- 应用入口 `ui/config` 的 `protocol` 改为 `https`。
+
 ## [1.2.2] - 2026-12-11
 
 ### Security

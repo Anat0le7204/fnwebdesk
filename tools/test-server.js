@@ -91,6 +91,10 @@ function waitPort(port, tries) {
   });
 }
 
+// 测试只在 HTTP 下跑：免得本机 /etc/fnwebdesk/tls 有真实证书时被 TLS 接管
+process.env.FNWEBDESK_TLS_CERT = '/nonexistent/cert.pem';
+process.env.FNWEBDESK_TLS_KEY = '/nonexistent/key.pem';
+
 function startProxy(env) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'fpk', 'app', 'server', 'server.js')], {
     env: Object.assign({}, process.env, { PORT: String(PROXY_PORT) }, env),

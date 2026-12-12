@@ -27,7 +27,7 @@ protocol a browser cannot speak, and 3389 is rarely reachable from outside.
 browser through noVNC. The result:
 
 - One icon in the fnOS App Center → a full XFCE desktop in a new tab;
-- Only **port 6081** is exposed, plain HTTP, works on phones and tablets; **dual-stack IPv4/IPv6**, reach it as `http://[<ipv6>]:6081/` (force IPv4-only with `FNWEBDESK_LISTEN_HOST=0.0.0.0`);
+- Only **port 6081** is exposed, over **HTTPS** (drop a certificate into `/etc/fnwebdesk/tls/` and it switches to TLS automatically; falls back to HTTP when missing), works on phones and tablets; **dual-stack IPv4/IPv6**, reach it as `https://[<ipv6>]:6081/` (force IPv4-only with `FNWEBDESK_LISTEN_HOST=0.0.0.0`);
 - **Close the browser and the desktop stays** on the NAS — reopen later and your windows are still there.
 
 Two desktop sources are supported:
@@ -136,7 +136,7 @@ The mode is remembered in `deploy.conf` (`MODE=`), so re-running `install` witho
 ## Known limitations
 
 - Single user / single display; concurrent viewers share one desktop.
-- Plain HTTP — put it behind a TLS reverse proxy before exposing it to the internet.
+- HTTPS is built in: put `fullchain.pem` + `privkey.pem` into `/etc/fnwebdesk/tls/` and 6081 serves TLS (no reverse proxy needed, WebSocket included). Without a certificate it falls back to plain HTTP — never expose that to the internet.
 - Desktop is **independent** from your XRDP session (XRDP sessions are created per connection).
 - Screen locking is disabled inside the virtual web session (unlocking over VNC is not possible).
 - `--gpu` mode mirrors the physical desktop. Browser-driven resizing works only when `tigervnc-scraping-server` is installed (the backend then prefers `X0tigervnc`, which resizes the X screen via XRandR; `x11vnc` ignores the request). If `startx` is restarted, re-run `install --gpu` so the VNC server picks up the new `/tmp/serverauth.*`. `install --gpu` also rewrites `~/.xinitrc` (`exec <cmd>` → `setsid --wait <cmd>`, original kept as `~/.xinitrc.fnwebdesk-orig` and restored on `uninstall`) so the session has no controlling terminal — otherwise a background process reading the tty gets SIGTTIN and freezes the whole desktop. In GPU mode there is **no clipboard sync** either: `X0tigervnc` (TigerVNC 1.12) does not implement VNC cut text, and `vncconfig` cannot help because it requires the VNC X extension that only TigerVNC's own `Xvnc` provides. Switching the backend back to `x11vnc` restores clipboard but loses true `SetDesktopSize`.

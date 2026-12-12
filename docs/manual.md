@@ -419,6 +419,23 @@ rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 
 ---
 
+### 3.4 用 HTTPS 打开（证书放置与续期）
+
+把证书放进 `/etc/fnwebdesk/tls/` 再重启应用，6081 就以 TLS 监听，`http://` 会被直接拒掉：
+
+```bash
+sudo install -d -o root -g fnwebdesk -m 750 /etc/fnwebdesk/tls
+sudo install -o root -g fnwebdesk -m 640 /path/fullchain.crt /etc/fnwebdesk/tls/fullchain.pem
+sudo install -o root -g fnwebdesk -m 640 /path/example.com.key /etc/fnwebdesk/tls/privkey.pem
+sudo appcenter-cli stop fnwebdesk && sudo appcenter-cli start fnwebdesk
+```
+
+- `fullchain.pem` 要含中间证书（Let's Encrypt 的 `fullchain.crt` 是 3 张）；只放叶子证书会让部分客户端校验失败。
+- 目录 `750`、文件 `640`、属组 `fnwebdesk`：应用以该用户运行，既读得到，又不给其他用户。
+- 路径可用 `FNWEBDESK_TLS_CERT` / `FNWEBDESK_TLS_KEY` 覆盖；读不到时自动回退 HTTP（日志里有 warn，应用不会起不来）。
+- **续期后**重跑上面两条 `install` 再重启应用——证书只在启动时读入，不会热加载。
+- 应用入口 `ui/config` 的 `protocol` 是 `https`：如果从 IP 打开会报证书不匹配（证书只签了域名），用域名访问。
+
 ## 4. 包结构
 
 ```

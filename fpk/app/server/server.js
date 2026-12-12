@@ -22,7 +22,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const APP_NAME = process.env.TRIM_APPNAME || 'fnwebdesk';
-const VERSION = '1.2.2';
+const VERSION = '1.3.0';
 const WWW_DIR = path.join(__dirname, '..', 'www');
 const LISTEN_PORT = Number(process.env.PORT || process.env.TRIM_SERVICE_PORT || 6081);
 const DEPLOY_CONF = process.env.FNWEBDESK_DEPLOY_CONF || '/etc/fnwebdesk/deploy.conf';
@@ -345,7 +345,7 @@ function statusPage(state) {
        ${row('服务状态', `vnc: ${badge(state.unitVnc === 'active', state.unitVnc, state.unitVnc || 'unknown')}　` +
           `web: ${badge(state.unitWeb === 'active', state.unitWeb, state.unitWeb || 'unknown')}`)}
        ${row('密码', '不预填：进 noVNC 连接面板手动输入（忘记可在服务器上 cat passwd.plain）')}
-       ${row('版本', `v${escapeHtml(state.version)}　端口 <code>${state.listenPort}</code>`)}
+       ${row('版本', `v${escapeHtml(state.version)}　端口 <code>${state.listenPort}</code>（${escapeHtml((state.scheme || 'http').toUpperCase())}）`)}
      </table>
      ${state.up ? '' : fixHint(state.deploy.unitVnc)}
      <h2>其它入口</h2>
@@ -441,7 +441,7 @@ async function handleRequest(req, res) {
     const [p, uv, uw] = await Promise.all([probe(t), unitState(d.unitVnc), unitState(d.unitWeb)]);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(statusPage({
-      version: VERSION, listenPort: LISTEN_PORT, target: `${t.host}:${t.port}`, up: p.ok,
+      version: VERSION, listenPort: LISTEN_PORT, scheme: SCHEME, target: `${t.host}:${t.port}`, up: p.ok,
       deploy: d, unitVnc: uv, unitWeb: uw,
     }));
     return;
@@ -468,13 +468,36 @@ async function handleRequest(req, res) {
   proxyHttp(req, res, t, url);
 }
 
-const server = http.createServer((req, res) => {
+const requestHandler = (req, res) => {
   handleRequest(req, res).catch((err) => {
     log('error', '请求处理异常: ' + (err && err.stack ? err.stack : err));
     if (!res.headersSent) sendText(res, 500, 'Internal Error');
     else { try { res.destroy(); } catch (e) { /* ignore */ } }
   });
-});
+};
+
+// HTTPS：证书存在就以 TLS 监听。noVNC 走 https 时浏览器才给安全上下文能力
+// （navigator.clipboard 等），也避免密码/画面在公网明文传输。
+// 路径可用 FNWEBDESK_TLS_CERT / FNWEBDESK_TLS_KEY 覆盖；读不到就回退 HTTP，
+// 不让应用因为证书缺失而完全起不来。
+const TLS_CERT_FILE = process.env.FNWEBDESK_TLS_CERT || '/etc/fnwebdesk/tls/fullchain.pem';
+const TLS_KEY_FILE = process.env.FNWEBDESK_TLS_KEY || '/etc/fnwebdesk/tls/privkey.pem';
+const TLS_CONF = (() => {
+  try {
+    if (!fs.existsSync(TLS_CERT_FILE) || !fs.existsSync(TLS_KEY_FILE)) return null;
+    return { cert: fs.readFileSync(TLS_CERT_FILE), key: fs.readFileSync(TLS_KEY_FILE) };
+  } catch (e) {
+    log('warn', `证书读取失败 ${TLS_CERT_FILE}：${e.code || e.message}，回退 HTTP`);
+    return null;
+  }
+})();
+if (!TLS_CONF) {
+  log('warn', `未找到可用证书（${TLS_CERT_FILE} / ${TLS_KEY_FILE}），按 HTTP 监听`);
+}
+const server = TLS_CONF
+  ? require('https').createServer(TLS_CONF, requestHandler)
+  : http.createServer(requestHandler);
+const SCHEME = TLS_CONF ? 'https' : 'http';
 
 server.on('upgrade', (req, socket, head) => {
   const sub = (req.url || '/').split('?')[0];
@@ -516,7 +539,7 @@ function onListening() {
   const d = deployInfo();
   const a = server.address();
   const fam = a && a.family === 'IPv6' ? 'IPv6/IPv4 双栈' : '仅 IPv4';
-  log('info', `fnwebdesk v${VERSION} 监听 ${LISTEN_HOST}:${LISTEN_PORT}（${fam}）`);
+  log('info', `fnwebdesk v${VERSION} 监听 ${SCHEME.toUpperCase()} ${LISTEN_HOST}:${LISTEN_PORT}（${fam}）`);
   log('info', `目标 ${t.host}:${t.port}｜部署信息 ${d.deployed ? '已读取' : '未找到'}｜密码不预填`);
 }
 
